@@ -7,7 +7,7 @@
  * - Pustaka di vendor/ (KaTeX, mammoth, pdf.js) tidak di-precache; disimpan saat pertama dipakai.
  * - Rilis baru (VERSI berubah) dipasang di latar; halaman memuat ulang sendiri bila aman (API.pasangPWA).
  */
-var VERSI = 'cbt-v1.1.0';
+var VERSI = 'cbt-v1.2.0';
 // Hanya berkas yang dibutuhkan semua perangkat. Modul panel staf (m-*.js, impor, xlsx) disimpan saat pertama dipakai,
 // sehingga HP siswa tidak mengunduh kode yang tidak dipakainya.
 var INTI = [

@@ -124,7 +124,7 @@
     document.querySelectorAll('[data-sekolah="kabupaten"]').forEach(function (el) { el.textContent = INFO.kabupaten || ''; });
     document.querySelectorAll('[data-sekolah="tahun"]').forEach(function (el) { el.textContent = tahun; });
     document.querySelectorAll('[data-sekolah="logo"]').forEach(function (el) {
-      if (/^https:\/\//.test(INFO.logo || '')) el.innerHTML = '<img alt="" src="' + esc(INFO.logo) + '">';
+      if (/^https:\/\/|^data:image\/(png|jpeg|webp);base64,/.test(INFO.logo || '')) el.innerHTML = '<img alt="" src="' + esc(INFO.logo) + '">';
       else el.textContent = API.monogram(INFO.nama_sekolah);
     });
   }

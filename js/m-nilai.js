@@ -441,7 +441,8 @@
 
   function sekolahCetak() {
     var b = (PN.P.boot && PN.P.boot.sekolah) || {};
-    return Promise.resolve({ nama: b.nama_sekolah, npsn: b.npsn, alamat: b.alamat, kabupaten: b.kabupaten, provinsi: b.provinsi, logo: b.logo, tahun: b.tahun_pelajaran, semester: b.semester });
+    return Promise.resolve({ nama: b.nama_sekolah, npsn: b.npsn, alamat: b.alamat, kabupaten: b.kabupaten, provinsi: b.provinsi, logo: b.logo, logo_kiri: b.logo_kiri,
+      kop_instansi: b.kop_instansi, kop_dinas: b.kop_dinas, kontak: b.kontak, tempat_ttd: b.tempat_ttd, kepsek: b.kepsek_nama, nip_kepsek: b.kepsek_nip, tahun: b.tahun_pelajaran, semester: b.semester });
   }
 
   function cetakLaporan(R, perRombel, st, nilai) {

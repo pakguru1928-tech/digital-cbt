@@ -206,7 +206,7 @@
     if (!S.saring.mapel && mp.length === 1) S.saring.mapel = mp[0].id;
     PN.konten().innerHTML = PN.bannerMode() +
       '<div class="kepala-bagian"><div><h2>Soal di mapel yang Anda ampu</h2><p>Dipakai bersama semua guru pengampu mapel yang sama.</p></div>' +
-      '<div class="baris-aksi"><button class="btn btn-secondary" id="b-template">' + ikon('download', 'ic-sm') + 'Template Excel</button>' +
+      '<div class="baris-aksi"><button class="btn btn-secondary" id="b-template">' + ikon('download', 'ic-sm') + 'Template Soal</button>' +
       '<a class="btn btn-secondary" href="#/bank/tulis">' + ikon('edit', 'ic-sm') + 'Tulis Soal</a>' +
       '<a class="btn btn-primary" href="#/bank/unggah">' + ikon('upload', 'ic-sm') + 'Unggah Soal</a></div></div>' +
       '<section class="kartu-blok"><div class="bilah-saring">' +
@@ -220,7 +220,7 @@
     var t = null;
     $('b-cari').addEventListener('input', function () { var v = this.value; clearTimeout(t); t = setTimeout(function () { S.saring.cari = v.trim().toLowerCase(); S.hal = 0; renderBank(); }, 300); });
     ['mapel', 'tingkat', 'jenis', 'pembuat', 'status'].forEach(function (k) { $('b-' + k).addEventListener('change', function () { S.saring[k] = this.value; S.hal = 0; renderBank(); }); });
-    $('b-template').onclick = unduhTemplateSoal;
+    $('b-template').onclick = pilihTemplate;
     $('b-daftar').addEventListener('click', klikDaftarBank);
     $('b-daftar').addEventListener('change', function (e) {
       var c = e.target.closest('[data-cek]'); if (!c) return;
@@ -701,15 +701,32 @@
     if (S.impor && S.impor.soal) return renderPeriksa();
     var mp = mapelSaya();
     PN.konten().innerHTML = PN.bannerMode() + '<p><a class="btn btn-ghost btn-sm" href="#/bank">' + ikon('arrow-l', 'ic-sm') + 'Kembali ke Bank Soal</a></p>' +
-      '<section class="kartu-blok" style="padding:20px"><div class="grid-form">' +
+      '<section class="kartu-blok langkah-unggah">' +
+      '<div class="langkah"><span class="langkah-no">1</span><div><b>Pilih mapel dan tingkat</b><div class="grid-form" style="margin-top:8px">' +
       '<label class="field"><span class="label">Mapel</span><select class="input" id="u-mapel">' + mp.map(function (m) { return '<option value="' + esc(m.id) + '">' + esc(m.nama) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field"><span class="label">Tingkat</span><select class="input" id="u-tingkat"><option value="">-</option><option>7</option><option selected>8</option><option>9</option></select></label></div>' +
-      (mp.length ? '' : '<div class="alert alert-warn">' + ikon('alert') + '<span>Anda belum terdaftar sebagai pengampu mapel. Minta admin mengisi tab Pengampu.</span></div>') +
-      '<label class="zona-unggah" id="u-zona">' + ikon('upload') + '<b>Pilih atau seret file soal</b><span class="muted">Word (.docx), PDF, atau Excel (.xlsx) — aplikasi mengenali jenisnya sendiri</span>' +
+      (mp.length ? '' : '<div class="alert alert-warn">' + ikon('alert') + '<span>Anda belum terdaftar sebagai pengampu mapel. Minta admin mengisi tab Pengampu.</span></div>') + '</div></div>' +
+      '<div class="langkah"><span class="langkah-no">2</span><div><b>Unggah file soal</b><p class="muted" style="margin:2px 0 10px">Word (.docx), Excel (.xlsx), atau PDF. Dokumen soal yang biasa Anda pakai bisa langsung diunggah — judul bagian, stimulus, opsi, tabel menjodohkan, dan kunci dikenali otomatis.</p>' +
+      '<label class="zona-unggah" id="u-zona">' + ikon('upload') + '<b>Pilih atau seret file ke sini</b><span class="muted">.docx · .xlsx · .pdf — diproses di perangkat ini, server hanya menerima hasil akhirnya</span>' +
       '<input type="file" id="u-file" hidden accept=".docx,.pdf,.xlsx,.csv,application/pdf"></label>' +
-      '<div id="u-progres" style="margin-top:14px"></div>' +
-      '<div class="alert alert-info" style="margin-top:16px">' + ikon('info') + '<span>Tulis soal sesuai <b>Format Impor v1</b>: nomor "1.", opsi "A.", baris <code>Kunci: C</code>, <code>Jenis: PGK</code> bila bukan PG. ' +
-      'File diproses di perangkat ini; server hanya menerima hasil akhirnya. Untuk PDF yang banyak rumusnya, buka PDF di Word lalu simpan sebagai .docx agar hasilnya lebih rapi.</span></div></section>';
+      '<div id="u-progres" style="margin-top:12px"></div></div></div>' +
+      '<div class="langkah"><span class="langkah-no">3</span><div><b>Periksa, isi kunci yang belum ada, lalu simpan</b><p class="muted" style="margin:2px 0 0">Layar periksa menampilkan setiap soal. Kunci yang belum tertulis bisa diisi sekaligus lewat kotak <i>Isi kunci cepat</i>.</p></div></div>' +
+      '</section>' +
+      '<section class="kartu-blok" style="padding:18px 20px"><h3 style="margin:0 0 6px">Belum punya file? Mulai dari template</h3>' +
+      '<p class="muted" style="margin:0 0 12px">Template sudah berisi contoh keenam jenis soal. Ganti contohnya dengan soal Anda, simpan, lalu unggah.</p>' +
+      '<div class="pilih-template">' +
+      '<button class="kartu-template" data-tpl="word">' + ikon('file') + '<span><b>Template Word</b><small>Paling mudah untuk soal bergambar, tabel, dan rumus</small></span></button>' +
+      '<button class="kartu-template" data-tpl="excel">' + ikon('download') + '<span><b>Template Excel</b><small>Satu baris satu soal; cocok untuk soal teks yang banyak</small></span></button></div>' +
+      '<details class="format-dikenali"><summary>Apa saja yang dikenali dari dokumen Word?</summary><ul>' +
+      '<li>Judul bagian: <b>A. PILIHAN GANDA</b>, <b>PILIHAN GANDA KOMPLEKS</b>, <b>BENAR-SALAH</b>, <b>MENJODOHKAN</b>, <b>ISIAN SINGKAT</b>, <b>URAIAN</b> — jenis soal mengikuti bagiannya, nomor boleh mulai dari 1 lagi.</li>' +
+      '<li>Nomor soal ketik manual atau penomoran otomatis Word; baris bernomor yang disembunyikan dilewati.</li>' +
+      '<li>Opsi <b>A.–E.</b> (huruf besar/kecil, satu baris per opsi atau sebaris dipisah tab) dan opsi berpoin (•, □) pada PG kompleks.</li>' +
+      '<li>Stimulus: <b>STIMULUS SOAL NO. 9–11</b> atau kalimat seperti "Bacalah teks berikut untuk menjawab soal nomor 3–5".</li>' +
+      '<li>Menjodohkan: tabel <b>Kolom A | Kolom B</b>. Benar-salah: tabel <b>Pernyataan | Benar | Salah</b> atau pernyataan (1), (2), ….</li>' +
+      '<li>Kunci: baris <b>Kunci: B</b>, bagian <b>KUNCI JAWABAN</b> di akhir dokumen, atau opsi yang dicetak tebal/distabilo/berwarna merah (tandanya dihapus agar tidak terlihat siswa).</li>' +
+      '<li>Kop, identitas, dan petunjuk umum di awal dokumen diabaikan. Soal yang ditata di dalam tabel dibuka otomatis.</li>' +
+      '<li>Bentuk Word (shape) seperti simbol flowchart digambar ulang sebagai gambar; tetap periksa hasilnya.</li></ul></details></section>';
+    PN.konten().querySelector('.pilih-template').onclick = function (e) { var b = e.target.closest('[data-tpl]'); if (b) unduhTemplate(b.getAttribute('data-tpl')); };
     var zona = $('u-zona'), inp = $('u-file');
     inp.addEventListener('change', function () { if (inp.files[0]) prosesFile(inp.files[0]); inp.value = ''; });
     ['dragenter', 'dragover'].forEach(function (n) { zona.addEventListener(n, function (e) { e.preventDefault(); zona.classList.add('seret'); }); });
@@ -778,7 +795,89 @@
       }
       return q;
     });
-    return { sumber: sumber, file: file, nama: file.name, mapel: mapel, tingkat: tingkat, stimulus: stimulus, soal: soal, peringatan: h.peringatan || [], statistik: h.statistik || {} };
+    return { sumber: sumber, file: file, nama: file.name, mapel: mapel, tingkat: tingkat, stimulus: stimulus, soal: soal, peringatan: h.peringatan || [], catatan: h.catatan || [], statistik: h.statistik || {} };
+  }
+
+  // ---- Kunci cepat: teks ↔ model kunci per jenis ----
+  var SINGKAT = { PG: 'PG', PGK: 'PGK', BS: 'B/S', JODOH: 'Jodoh', ISIAN: 'Isian', ESAI: 'Uraian' };
+  function hurufKe(i) { return String.fromCharCode(65 + i); }
+  function kunciKeTeks(q) {
+    var o = q.opsi || {}, k = q.kunci, idx = function (a, id) { return (a || []).map(function (x) { return x.id; }).indexOf(id); };
+    if (q.jenis === 'PG') { var i = idx(o.opsi, k); return i > -1 ? hurufKe(i) : ''; }
+    if (q.jenis === 'PGK') return (Array.isArray(k) ? k : []).map(function (id) { return idx(o.opsi, id); }).filter(function (i) { return i > -1; }).sort().map(hurufKe).join(', ');
+    if (q.jenis === 'BS') { if (!k || !(o.pernyataan || []).some(function (p) { return k[p.id]; })) return ''; return (o.pernyataan || []).map(function (p) { return k[p.id] || '?'; }).join(', '); }
+    if (q.jenis === 'JODOH') return (o.kiri || []).map(function (x, i) { var j = idx(o.kanan, (k || {})[x.id]); return j > -1 ? (i + 1) + '-' + hurufKe(j) : ''; }).filter(String).join(', ');
+    if (q.jenis === 'ISIAN') return (Array.isArray(k) ? k : []).join(' | ');
+    if (q.jenis === 'ESAI') return q.skor_maks ? String(q.skor_maks) : '';
+    return '';
+  }
+  function teksKeKunci(q, t) {
+    var o = q.opsi || {}; t = String(t || '').trim();
+    if (q.jenis === 'PG') { var m = t.match(/[A-Ea-e]/); var op = m ? (o.opsi || [])[m[0].toUpperCase().charCodeAt(0) - 65] : null; q.kunci = op ? op.id : ''; return; }
+    if (q.jenis === 'PGK') { var ad = {}; q.kunci = (t.match(/[A-Ea-e]/g) || []).map(function (h) { return (o.opsi || [])[h.toUpperCase().charCodeAt(0) - 65]; }).filter(function (x) { if (!x || ad[x.id]) return false; ad[x.id] = 1; return true; }).map(function (x) { return x.id; }); return; }
+    if (q.jenis === 'BS') { var bs = t.split(/[,;\s]+/).filter(String); q.kunci = {}; (o.pernyataan || []).forEach(function (p, i) { var v = (bs[i] || '').toUpperCase()[0]; if (v === 'B' || v === 'S') q.kunci[p.id] = v; }); return; }
+    if (q.jenis === 'JODOH') { q.kunci = {}; t.replace(/(\d+)\s*[-–=:]\s*([A-Ja-j])/g, function (x, n, h) { var ki = (o.kiri || [])[Number(n) - 1], ka = (o.kanan || [])[h.toUpperCase().charCodeAt(0) - 65]; if (ki && ka) q.kunci[ki.id] = ka.id; return x; }); return; }
+    if (q.jenis === 'ISIAN') { q.kunci = t.split('|').map(function (x) { return x.trim(); }).filter(String); return; }
+    if (q.jenis === 'ESAI') {
+      var n = Number(t.replace(',', '.')) || 0; q.skor_maks = n || '';
+      if (!(q.rubrik || []).length || (q.rubrik.length === 1 && q.rubrik[0].otomatis)) q.rubrik = n ? [{ kriteria: 'Jawaban sesuai kunci acuan', skor: n, otomatis: true }] : [];
+    }
+  }
+  function contohKunci(j) { return { PG: 'B', PGK: 'A, C', BS: 'B, S, B', JODOH: '1-B, 2-A', ISIAN: 'jawaban | lainnya', ESAI: 'skor maks' }[j] || ''; }
+
+  function kartuPeriksa(q, i, c, st) {
+    var I = S.impor;
+    return '<article class="kartu-soal ' + (c.merah.length ? 'merah' : c.kuning.length ? 'kuning' : '') + '" id="ks-' + q.id + '"><div class="kartu-soal-kepala"><b>Soal ' + (q.no || i + 1) + '</b><span class="label-jenis">' + JENIS[q.jenis] + '</span>' +
+      (c.merah.length ? '<span class="pill pill-danger">' + c.merah.length + ' merah</span>' : '') + (c.kuning.length ? '<span class="pill pill-warn">' + c.kuning.length + ' kuning</span>' : '') +
+      (!c.merah.length && !c.kuning.length ? '<span class="pill pill-ok">' + ikon('check') + 'Siap</span>' : '') +
+      '<div class="baris-aksi"><button class="btn btn-secondary btn-sm" data-ubah="' + q.id + '">' + ikon('edit', 'ic-sm') + 'Ubah</button>' +
+      (I.sumber === 'pdf' ? '<button class="btn btn-secondary btn-sm" data-potong="' + q.id + '">' + ikon('scissors', 'ic-sm') + 'Potong</button>' : '') +
+      '<button class="tombol-ikon bahaya" data-buang="' + q.id + '" title="Buang dari impor" aria-label="Buang dari impor">' + ikon('trash', 'ic-sm') + '</button></div></div>' +
+      htmlSoal(q, { stimulus: st, kunci: true, klik: q.jenis === 'PG' || q.jenis === 'PGK' }) +
+      '<ul class="daftar-masalah">' + c.merah.map(function (m) { return '<li class="merah">' + esc(m) + '</li>'; }).join('') + c.kuning.map(function (m) { return '<li class="kuning">' + esc(m) + '</li>'; }).join('') +
+      (q.info || []).filter(function (m) { return !(/^Kunci belum ditulis/.test(m) && kunciKeTeks(q)) && !(/^Rubrik belum|^Skor maks belum/.test(m) && q.skor_maks); }).map(function (m) { return '<li class="info">' + esc(m) + '</li>'; }).join('') + '</ul></article>';
+  }
+  function stimulusPertama(q) {
+    var I = S.impor; if (!q.id_stimulus) return null;
+    var pertama = I.soal.filter(function (x) { return x.id_stimulus === q.id_stimulus; })[0];
+    return pertama && pertama.id === q.id ? I.stimulus.filter(function (s) { return s.id === q.id_stimulus; })[0] || null : null;
+  }
+  /** Perbarui satu kartu + ringkasan tanpa menggambar ulang seluruh halaman (posisi gulir & fokus tetap). */
+  function segarkanKartu(q) {
+    var I = S.impor, el = $('ks-' + q.id); if (!el) return;
+    var i = I.soal.indexOf(q), c = periksa(q, S.bank);
+    var d = document.createElement('div'); d.innerHTML = kartuPeriksa(q, i, c, stimulusPertama(q));
+    var baru = d.firstChild; el.parentNode.replaceChild(baru, el); PN.muatGambar(baru);
+    var inp = document.querySelector('[data-kc="' + q.id + '"]');
+    if (inp && document.activeElement !== inp) inp.value = kunciKeTeks(q);
+    if (inp) inp.closest('.kc-sel').classList.toggle('terisi', !!kunciKeTeks(q));
+    segarkanRingkas();
+  }
+  function segarkanRingkas() {
+    var I = S.impor, hasil = I.soal.map(function (q) { return periksa(q, S.bank); });
+    var merah = hasil.filter(function (x) { return x.merah.length; }).length, kuning = hasil.filter(function (x) { return !x.merah.length && x.kuning.length; }).length;
+    var terisi = I.soal.filter(function (q) { return kunciKeTeks(q); }).length;
+    if ($('p-merah')) $('p-merah').textContent = merah;
+    if ($('p-kuning')) $('p-kuning').textContent = kuning;
+    if ($('kc-jumlah')) { $('kc-jumlah').textContent = terisi + '/' + I.soal.length + ' terisi'; $('kc-jumlah').className = 'pill ' + (terisi === I.soal.length ? 'pill-ok' : 'pill-warn'); }
+    if ($('p-teks')) $('p-teks').innerHTML = '<b>' + I.soal.length + '</b> soal · ' + (merah ? '<b style="color:var(--danger)">' + merah + ' perlu diperbaiki</b>' : 'tidak ada tanda merah');
+    if ($('p-simpan')) $('p-simpan').disabled = !!merah || !I.soal.length;
+  }
+  /** Tempel daftar kunci: "1. B 2. C …" (bernomor) atau "BCADB…" (urut untuk soal PG). */
+  function tempelKunci(teks) {
+    var I = S.impor, n = 0, dipakai = {};
+    var pasang = [], re = /(\d{1,3})\s*[.):=\-–]?\s*([A-Ea-e](?:\s*[,&]\s*[A-Ea-e])*)(?=$|[\s,;.|])/g, m;
+    while ((m = re.exec(teks))) pasang.push({ no: Number(m[1]), k: m[2] });
+    if (pasang.length) {
+      pasang.forEach(function (p) {
+        var q = I.soal.filter(function (x) { return (x.jenis === 'PG' || x.jenis === 'PGK') && Number(x.no) === p.no && !dipakai[x.id]; })[0];
+        if (q) { dipakai[q.id] = 1; teksKeKunci(q, p.k); n++; }
+      });
+    } else {
+      var huruf = (teks.match(/[A-Ea-e]/g) || []), pg = I.soal.filter(function (x) { return x.jenis === 'PG'; });
+      pg.forEach(function (q, i) { if (huruf[i]) { teksKeKunci(q, huruf[i]); n++; } });
+    }
+    return n;
   }
 
   function renderPeriksa() {
@@ -787,48 +886,60 @@
     tampilKatex().then(function () {
       var hasil = I.soal.map(function (q) { return periksa(q, S.bank); });
       var merah = hasil.filter(function (x) { return x.merah.length; }).length, kuning = hasil.filter(function (x) { return !x.merah.length && x.kuning.length; }).length;
-      var stim = {}; I.stimulus.forEach(function (s) { stim[s.id] = s; });
-      var sudah = {};
+      var perJenis = {}; I.soal.forEach(function (q) { perJenis[q.jenis] = (perJenis[q.jenis] || 0) + 1; });
+      var terisi = I.soal.filter(function (q) { return kunciKeTeks(q); }).length;
       PN.konten().innerHTML = PN.bannerMode() +
         '<div class="kepala-bagian"><div><h2>' + esc(I.nama) + '</h2><p>' + esc(namaMapel(I.mapel)) + (I.tingkat ? ' · tingkat ' + I.tingkat : '') + ' · tanda merah wajib diperbaiki sebelum disimpan</p></div>' +
         '<div class="baris-aksi">' + (I.sumber === 'pdf' ? '<button class="btn btn-secondary" id="p-potong">' + ikon('scissors', 'ic-sm') + 'Potong soal dari PDF</button>' : '') +
         '<button class="btn btn-secondary" id="p-batal">Batalkan impor</button></div></div>' +
-        '<div class="ringkas-impor"><div><b>' + I.soal.length + '</b><span>soal dikenali</span></div><div><b>' + I.stimulus.length + '</b><span>stimulus</span></div>' +
-        '<div class="merah"><b>' + merah + '</b><span>tanda merah</span></div><div class="kuning"><b>' + kuning + '</b><span>tanda kuning</span></div>' +
+        '<div class="ringkas-impor"><div><b>' + I.soal.length + '</b><span>' + Object.keys(JENIS).filter(function (j) { return perJenis[j]; }).map(function (j) { return SINGKAT[j] + ' ' + perJenis[j]; }).join(' · ') + '</span></div><div><b>' + I.stimulus.length + '</b><span>stimulus</span></div>' +
+        '<div class="merah"><b id="p-merah">' + merah + '</b><span>soal bertanda merah</span></div><div class="kuning"><b id="p-kuning">' + kuning + '</b><span>soal bertanda kuning</span></div>' +
         '<div><b>' + (I.statistik.gambar || 0) + '</b><span>gambar</span></div><div><b>' + ((I.statistik.rumusWord || 0) + (I.statistik.rumusLatex || 0)) + '</b><span>rumus</span></div></div>' +
         I.peringatan.map(function (p) { return '<div class="alert alert-warn" style="margin-bottom:10px">' + ikon('alert') + '<span>' + esc(p) + '</span></div>'; }).join('') +
-        '<div id="p-daftar">' + I.soal.map(function (q, i) {
-          var c = hasil[i], st = q.id_stimulus && !sudah[q.id_stimulus] ? stim[q.id_stimulus] : null;
-          if (st) sudah[q.id_stimulus] = 1;
-          return '<article class="kartu-soal ' + (c.merah.length ? 'merah' : c.kuning.length ? 'kuning' : '') + '" id="ks-' + q.id + '"><div class="kartu-soal-kepala"><b>Soal ' + (q.no || i + 1) + '</b><span class="label-jenis">' + JENIS[q.jenis] + '</span>' +
-            (c.merah.length ? '<span class="pill pill-danger">' + c.merah.length + ' merah</span>' : '') + (c.kuning.length ? '<span class="pill pill-warn">' + c.kuning.length + ' kuning</span>' : '') +
-            (!c.merah.length && !c.kuning.length ? '<span class="pill pill-ok">' + ikon('check') + 'Siap</span>' : '') +
-            '<div class="baris-aksi"><button class="btn btn-secondary btn-sm" data-ubah="' + q.id + '">' + ikon('edit', 'ic-sm') + 'Ubah</button>' +
-            (I.sumber === 'pdf' ? '<button class="btn btn-secondary btn-sm" data-potong="' + q.id + '">' + ikon('scissors', 'ic-sm') + 'Potong</button>' : '') +
-            '<button class="tombol-ikon bahaya" data-buang="' + q.id + '" title="Buang dari impor" aria-label="Buang dari impor">' + ikon('trash', 'ic-sm') + '</button></div></div>' +
-            htmlSoal(q, { stimulus: st, kunci: true, klik: q.jenis === 'PG' || q.jenis === 'PGK' }) +
-            '<ul class="daftar-masalah">' + c.merah.map(function (m) { return '<li class="merah">' + esc(m) + '</li>'; }).join('') + c.kuning.map(function (m) { return '<li class="kuning">' + esc(m) + '</li>'; }).join('') +
-            (q.info || []).map(function (m) { return '<li class="info">' + esc(m) + '</li>'; }).join('') + '</ul></article>';
-        }).join('') + '</div>' +
-        '<div class="bilah-simpan"><span class="teks"><b>' + I.soal.length + '</b> soal · ' + (merah ? '<b style="color:var(--danger)">' + merah + ' perlu diperbaiki</b>' : 'tidak ada tanda merah') + '</span>' +
+        (I.catatan && I.catatan.length ? '<details class="catatan-impor"><summary>Catatan pembacaan file (' + I.catatan.length + ')</summary><ul>' + I.catatan.map(function (c) { return '<li>' + esc(c) + '</li>'; }).join('') + '</ul></details>' : '') +
+        '<details class="kartu-blok kunci-cepat"' + (terisi < I.soal.length ? ' open' : '') + '><summary><b>Isi kunci cepat</b><span id="kc-jumlah" class="pill ' + (terisi === I.soal.length ? 'pill-ok' : 'pill-warn') + '">' + terisi + '/' + I.soal.length + ' terisi</span></summary>' +
+        '<p class="muted">Ketik kunci di kotak tiap nomor (perubahan langsung diterapkan). PG: <code>B</code> · PG kompleks: <code>A, C</code> · Benar-salah: <code>B, S, B</code> · Menjodohkan: <code>1-B, 2-A</code> · Isian: <code>jawaban | jawaban lain</code> · Uraian: skor maksimal (rubrik sederhana dibuat otomatis, bisa diubah lewat Ubah).</p>' +
+        '<div class="kc-tempel"><input class="input" id="kc-tempel" placeholder="Tempel kunci PG sekaligus, mis. 1. B  2. C  3. A … atau BCAAD…"><button class="btn btn-secondary" id="kc-terapkan">Terapkan</button></div>' +
+        '<div class="kc-grid">' + I.soal.map(function (q, i) {
+          var v = kunciKeTeks(q);
+          return '<label class="kc-sel' + (v ? ' terisi' : '') + '"><span><b>' + (q.no || i + 1) + '</b> ' + SINGKAT[q.jenis] + '</span><input class="input" data-kc="' + q.id + '" value="' + esc(v) + '" placeholder="' + esc(contohKunci(q.jenis)) + '"' + (q.jenis === 'ESAI' ? ' inputmode="numeric"' : q.jenis === 'PG' ? ' maxlength="2" autocapitalize="characters"' : '') + '></label>';
+        }).join('') + '</div></details>' +
+        '<div id="p-daftar">' + I.soal.map(function (q, i) { return kartuPeriksa(q, i, hasil[i], stimulusPertama(q)); }).join('') + '</div>' +
+        '<div class="bilah-simpan"><span class="teks" id="p-teks"><b>' + I.soal.length + '</b> soal · ' + (merah ? '<b style="color:var(--danger)">' + merah + ' perlu diperbaiki</b>' : 'tidak ada tanda merah') + '</span>' +
         '<button class="btn btn-primary" id="p-simpan"' + (merah || !I.soal.length ? ' disabled' : '') + '>' + ikon('check', 'ic-sm') + 'Simpan ke Bank Soal</button></div>';
       PN.muatGambar($('p-daftar'));
       $('p-batal').onclick = function () {
-        PN.konfirmasi('Batalkan impor?', '<p>Hasil baca dan perbaikan yang belum disimpan akan hilang.</p>', 'Batalkan', true).then(function (ya) { if (ya) { S.impor = null; location.hash = '#/bank'; } });
+        PN.konfirmasi('Batalkan impor?', '<p>Hasil baca dan perbaikan yang belum disimpan akan hilang.</p>', 'Batalkan', true).then(function (ya) { if (ya) { S.impor = null; PN.belumSimpan(''); location.hash = '#/bank'; } });
       };
+      PN.belumSimpan('Hasil impor belum disimpan ke bank soal.');
       if ($('p-potong')) $('p-potong').onclick = function () { bukaPotong(1, null); };
       $('p-simpan').onclick = simpanImpor;
+      // Kunci cepat
+      var grid = PN.konten().querySelector('.kc-grid');
+      grid.addEventListener('input', function (e) {
+        var inp = e.target.closest('[data-kc]'); if (!inp) return;
+        var q = I.soal.filter(function (x) { return x.id === inp.getAttribute('data-kc'); })[0]; if (!q) return;
+        teksKeKunci(q, inp.value); segarkanKartu(q);
+        // PG: satu huruf → lompat ke kotak berikutnya agar bisa mengetik kunci beruntun
+        if (q.jenis === 'PG' && /^[A-Ea-e]$/.test(inp.value.trim())) { var semua = grid.querySelectorAll('[data-kc]'), k = Array.prototype.indexOf.call(semua, inp); if (semua[k + 1]) semua[k + 1].focus(); }
+      });
+      grid.addEventListener('focusout', function (e) { var inp = e.target.closest('[data-kc]'); if (!inp) return; var q = I.soal.filter(function (x) { return x.id === inp.getAttribute('data-kc'); })[0]; if (q) inp.value = kunciKeTeks(q); });
+      $('kc-terapkan').onclick = function () {
+        var n = tempelKunci($('kc-tempel').value);
+        if (!n) { PN.toast('Tidak ada kunci yang dikenali. Contoh: 1. B 2. C 3. A', 'warn'); return; }
+        var y = window.scrollY; renderPeriksa(); setTimeout(function () { window.scrollTo(0, y); PN.toast(n + ' kunci diterapkan.', 'ok'); }, 30);
+      };
       $('p-daftar').onclick = function (e) {
         var b = e.target.closest('[data-ubah],[data-potong],[data-buang],[data-opsi]'); if (!b) return;
         var kartu = b.closest('.kartu-soal'), id = kartu.id.slice(3), q = I.soal.filter(function (x) { return x.id === id; })[0];
-        if (b.hasAttribute('data-buang')) { I.soal = I.soal.filter(function (x) { return x.id !== id; }); renderPeriksa(); return; }
+        if (b.hasAttribute('data-buang')) { var y0 = window.scrollY; I.soal = I.soal.filter(function (x) { return x.id !== id; }); renderPeriksa(); setTimeout(function () { window.scrollTo(0, y0); }, 30); return; }
         if (b.hasAttribute('data-potong')) { bukaPotong(1, id); return; }
         if (b.hasAttribute('data-ubah')) { ubahDraf(q); return; }
         if (b.hasAttribute('data-opsi')) {
           var oid = b.getAttribute('data-opsi');
           if (q.jenis === 'PG') q.kunci = oid;
           else { var a = Array.isArray(q.kunci) ? q.kunci.slice() : []; var k = a.indexOf(oid); if (k > -1) a.splice(k, 1); else a.push(oid); q.kunci = a; }
-          var y = window.scrollY; renderPeriksa(); setTimeout(function () { window.scrollTo(0, y); }, 0);
+          segarkanKartu(q);
         }
       };
     });
@@ -863,11 +974,11 @@
     var pakaiStim = {};
     I.soal.forEach(function (q) { if (q.id_stimulus) pakaiStim[q.id_stimulus] = 1; });
     var stim = I.stimulus.filter(function (s) { return pakaiStim[s.id]; });
-    var soal = I.soal.map(function (q) { var x = JSON.parse(JSON.stringify(q)); delete x.masalah; delete x.info; delete x.rumusPdf; return x; });
+    var soal = I.soal.map(function (q) { var x = JSON.parse(JSON.stringify(q)); delete x.masalah; delete x.info; delete x.rumusPdf; (x.rubrik || []).forEach(function (r) { delete r.otomatis; }); return x; });
     unggahSemuaGambar(soal, stim, function (t) { teks.textContent = t; }).then(function () {
       return kirimSoal(soal, stim, function (t) { teks.textContent = t; });
     }).then(function (r) {
-      S.impor = null;
+      S.impor = null; PN.belumSimpan('');
       PN.toast(r.baru + ' soal tersimpan di bank soal.', 'ok', 6000);
       location.hash = '#/bank';
     }).catch(function (e) {
@@ -966,6 +1077,26 @@
   // =========================================================================
   var KOLOM_TEMPLATE = ['No', 'Jenis', 'Stimulus', 'Soal', 'A', 'B', 'C', 'D', 'E', 'Pasangan', 'Kunci', 'Rubrik', 'Skor maks', 'Bobot'];
 
+  function unduhTemplate(jenis) {
+    if (jenis === 'excel') { unduhTemplateSoal(); return; }
+    fetch('./templat/Template_Soal_DigitalCBT.docx', { cache: 'no-cache' }).then(function (r) {
+      if (!r.ok) throw new Error('Template Word tidak ditemukan di server aplikasi.');
+      return r.blob();
+    }).then(function (b) { API.unduh(b, 'Template_Soal_DigitalCBT.docx'); }, function (e) { PN.toast(e.message || 'Template gagal diunduh.', 'danger'); });
+  }
+  function pilihTemplate() {
+    PN.modal('<div class="modal-kepala"><h2>Template soal</h2></div><div class="modal-isi"><p class="muted" style="margin-top:0">Ganti contoh di template dengan soal Anda, simpan, lalu unggah lewat <b>Unggah Soal</b>. Dokumen soal Word yang biasa Anda pakai juga bisa langsung diunggah.</p>' +
+      '<div class="pilih-template">' +
+      '<button class="kartu-template" data-tpl="word">' + ikon('file') + '<span><b>Template Word</b><small>Untuk soal bergambar, tabel, dan rumus</small></span></button>' +
+      '<button class="kartu-template" data-tpl="excel">' + ikon('download') + '<span><b>Template Excel</b><small>Satu baris satu soal</small></span></button></div></div>' +
+      '<div class="modal-kaki"><button class="btn btn-secondary" data-tutup>Tutup</button></div>');
+    $('modal-isi').onclick = function (e) {
+      var b = e.target.closest('[data-tpl]');
+      if (b) { unduhTemplate(b.getAttribute('data-tpl')); PN.tutupModal(); }
+      if (e.target.closest('[data-tutup]')) PN.tutupModal();
+    };
+  }
+
   function unduhTemplateSoal() {
     API.muatSkrip('./js/xlsx.js').then(function () {
       return XLSX.tulis([
@@ -985,12 +1116,38 @@
     }).then(function (blob) { API.unduh(blob, 'Template_Soal_DigitalCBT.xlsx'); }, function (e) { PN.toast(e.message, 'danger'); });
   }
 
+  // Nama kolom lain yang sering dipakai guru di Excel buatan sendiri
+  var SINONIM_KOLOM = {
+    No: ['No', 'Nomor', 'No Soal', 'Nomor Soal'], Jenis: ['Jenis', 'Jenis Soal', 'Tipe', 'Tipe Soal', 'Bentuk', 'Bentuk Soal'],
+    Stimulus: ['Stimulus', 'Kode Stimulus', 'Wacana'], Soal: ['Soal', 'Pertanyaan', 'Butir Soal', 'Teks Soal', 'Isi Soal'],
+    A: ['A', 'Opsi A', 'Pilihan A', 'Jawaban A', 'Option A', 'Pil A'], B: ['B', 'Opsi B', 'Pilihan B', 'Jawaban B', 'Option B', 'Pil B'],
+    C: ['C', 'Opsi C', 'Pilihan C', 'Jawaban C', 'Option C', 'Pil C'], D: ['D', 'Opsi D', 'Pilihan D', 'Jawaban D', 'Option D', 'Pil D'],
+    E: ['E', 'Opsi E', 'Pilihan E', 'Jawaban E', 'Option E', 'Pil E'], Pasangan: ['Pasangan', 'Lajur Kanan', 'Kolom B'],
+    Kunci: ['Kunci', 'Kunci Jawaban', 'Jawaban Benar', 'Jawaban', 'Kunci/Jawaban'], Rubrik: ['Rubrik', 'Pedoman Penskoran', 'Kriteria'],
+    'Skor maks': ['Skor maks', 'Skor maksimal', 'Skor Maksimum', 'Skor'], Bobot: ['Bobot', 'Poin', 'Nilai']
+  };
+  function jenisExcel(t) {
+    t = String(t || '').toUpperCase().replace(/[^A-Z]/g, '');
+    if (!t) return '';
+    if (/KOMPLEKS|PGK|MAJEMUK|BERGANDA/.test(t)) return 'PGK';
+    if (/^PG$|PILIHANGANDA|PILGAN/.test(t)) return 'PG';
+    if (/^BS$|BENAR/.test(t)) return 'BS';
+    if (/JODOH/.test(t)) return 'JODOH';
+    if (/ISIAN|SINGKAT/.test(t)) return 'ISIAN';
+    if (/ESAI|ESSAY|ESSAI|URAIAN/.test(t)) return 'ESAI';
+    return t;
+  }
+
   function bacaTemplateExcel(sheets) {
-    var lembar = sheets[0];
+    var lembar = sheets.filter(function (x) { return !/stimulus|petunjuk/i.test(x.nama); })[0] || sheets[0];
     if (!lembar || !lembar.baris.length) throw new Error('File Excel kosong.');
-    var kepala = lembar.baris[0], c = {};
-    KOLOM_TEMPLATE.forEach(function (k) { c[k] = XLSX.cariKolom(kepala, [k, k === 'Skor maks' ? 'Skor maksimal' : k]); });
-    if (c.Soal < 0) throw new Error('Kolom "Soal" tidak ditemukan. Gunakan template Excel dari aplikasi.');
+    // Baris judul kolom bisa tidak di baris pertama (ada judul/identitas di atasnya)
+    var iKepala = 0;
+    for (var ib = 0; ib < Math.min(8, lembar.baris.length); ib++) { if (XLSX.cariKolom(lembar.baris[ib], SINONIM_KOLOM.Soal) > -1) { iKepala = ib; break; } }
+    var kepala = lembar.baris[iKepala], c = {};
+    KOLOM_TEMPLATE.forEach(function (k) { c[k] = XLSX.cariKolom(kepala, SINONIM_KOLOM[k] || [k]); });
+    // "Jawaban" sebagai kolom kunci hanya bila tidak bentrok dengan kolom opsi
+    if (c.Soal < 0) throw new Error('Kolom "Soal" (atau "Pertanyaan") tidak ditemukan. Gunakan template Excel dari aplikasi.');
     var stimulus = {}, st = sheets.filter(function (s) { return /stimulus/i.test(s.nama); })[0];
     if (st && st.baris.length > 1) {
       var ck = XLSX.cariKolom(st.baris[0], ['Kode']), cj = XLSX.cariKolom(st.baris[0], ['Judul']), ci = XLSX.cariKolom(st.baris[0], ['Isi', 'Teks']);
@@ -1001,14 +1158,21 @@
       });
     }
     var soal = [];
-    lembar.baris.slice(1).forEach(function (r, i) {
+    lembar.baris.slice(iKepala + 1).forEach(function (r, i) {
       var nilai = function (k) { return c[k] > -1 ? String(r[c[k]] === undefined ? '' : r[c[k]]).trim() : ''; };
       if (!nilai('Soal')) return;
-      var jenis = (nilai('Jenis') || 'PG').toUpperCase().replace('URAIAN', 'ESAI');
-      var isi = htmlTeks(nilai('Soal'));
       var huruf = ['A', 'B', 'C', 'D', 'E'].map(function (h) { return nilai(h); });
+      var kunciMentah = nilai('Kunci'), jumlahOpsi = huruf.filter(String).length;
+      // Jenis kosong: tebak dari isi baris
+      var jenis = jenisExcel(nilai('Jenis')) || (jumlahOpsi >= 2 ? (/^[A-Ea-e](\s*[,;&]\s*[A-Ea-e])+$/.test(kunciMentah) ? 'PGK' : 'PG') : nilai('Rubrik') || Number(nilai('Skor maks')) > 0 ? 'ESAI' : 'ISIAN');
+      // Kunci ditulis sebagai teks opsinya (mis. "Budi Utomo") → ubah ke huruf
+      if ((jenis === 'PG' || jenis === 'PGK') && kunciMentah && !/^[A-Ea-e]([.)]|\s*[,;&]\s*[A-Ea-e])*\.?$/.test(kunciMentah)) {
+        var cocok = huruf.map(function (t, k) { return t && t.toLowerCase() === kunciMentah.toLowerCase() ? 'ABCDE'[k] : ''; }).filter(String)[0];
+        if (cocok) kunciMentah = cocok;
+      }
+      var isi = htmlTeks(nilai('Soal'));
       var s = { no: Number(nilai('No')) || i + 1, jenis: jenis, isi: isi.html, isiSumber: isi.src, bobot: Number(nilai('Bobot')) || 1, stimulus: nilai('Stimulus'), masalah: [], info: [], opsi: [], item: [] };
-      var kunci = nilai('Kunci');
+      var kunci = kunciMentah;
       if (jenis === 'PG' || jenis === 'PGK') {
         s.opsi = huruf.map(function (t, k) { var x = htmlTeks(t); return t ? { huruf: 'ABCDE'[k], html: x.html, sumber: x.src } : null; }).filter(Boolean);
         s.kunciData = jenis === 'PG' ? (kunci.match(/[A-Ea-e]/) || [''])[0].toUpperCase() : (kunci.match(/[A-Ea-e]/g) || []).map(function (x) { return x.toUpperCase(); });
