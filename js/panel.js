@@ -23,7 +23,9 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.0';
+  var VERSI_TAMPILAN = '1.2.1';
+  // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
+  (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
   var BERANDA = {};    // tambahan beranda per peran dari modul: BERANDA[peran] = function () → html, BERANDA[peran + '_pasang'] = function () {}
   var P = { token: '', pengguna: null, peran: '', boot: null, sandiLama: '', timer: null, interaksi: Date.now(), pantau: null, ringkasan: null };
