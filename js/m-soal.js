@@ -223,6 +223,11 @@
     $('b-template').onclick = pilihTemplate;
     $('b-daftar').addEventListener('click', klikDaftarBank);
     $('b-daftar').addEventListener('change', function (e) {
+      if (e.target.hasAttribute('data-pilih-semua')) {
+        var on = e.target.checked;
+        saringBank().forEach(function (q) { if (on) S.pilih[q.id] = 1; else delete S.pilih[q.id]; });
+        renderBank(); return;
+      }
       var c = e.target.closest('[data-cek]'); if (!c) return;
       if (c.checked) S.pilih[c.getAttribute('data-cek')] = 1; else delete S.pilih[c.getAttribute('data-cek')];
       renderMassal();
@@ -251,7 +256,10 @@
         '<p>Unggah file Word, PDF, atau Excel sesuai Format Impor v1, atau tulis soal langsung.</p></div>';
       renderMassal(); return;
     }
-    el.innerHTML = '<div class="daftar-soal">' + daftar.slice(hal * per, hal * per + per).map(function (q) {
+    var nPilih = daftar.filter(function (q) { return S.pilih[q.id]; }).length;
+    el.innerHTML = '<label class="pilih-semua-soal"><input type="checkbox" class="kotak-cek" data-pilih-semua' + (nPilih && nPilih === daftar.length ? ' checked' : '') + '>' +
+      '<span>Pilih semua <b>' + daftar.length + '</b> soal hasil saringan' + (daftar.length > per ? ' (semua halaman)' : '') + '</span></label>' +
+      '<div class="daftar-soal">' + daftar.slice(hal * per, hal * per + per).map(function (q) {
       return '<div class="baris-soal' + (q.status === 'nonaktif' ? ' nonaktif' : '') + '"><input type="checkbox" class="kotak-cek" data-cek="' + esc(q.id) + '"' + (S.pilih[q.id] ? ' checked' : '') + ' aria-label="Pilih soal">' +
         '<div><div class="teks">' + esc(q.teks || '(soal bergambar)') + '</div><div class="meta"><span class="label-jenis">' + q.jenis + '</span>' +
         '<span>' + esc(namaMapel(q.id_mapel)) + (q.tingkat ? ' · ' + q.tingkat : '') + '</span>' +
@@ -265,6 +273,7 @@
       '<div class="halaman-nav"><span>' + daftar.length + ' soal · halaman ' + (hal + 1) + ' dari ' + Math.ceil(daftar.length / per) + '</span><span class="baris-aksi">' +
       '<button class="btn btn-secondary btn-sm" data-hal="' + (hal - 1) + '"' + (hal ? '' : ' disabled') + '>Sebelumnya</button>' +
       '<button class="btn btn-secondary btn-sm" data-hal="' + (hal + 1) + '"' + ((hal + 1) * per < daftar.length ? '' : ' disabled') + '>Berikutnya</button></span></div>';
+    var ps = el.querySelector('[data-pilih-semua]'); if (ps) ps.indeterminate = nPilih > 0 && nPilih < daftar.length;
     renderMassal();
   }
 
@@ -276,21 +285,81 @@
       '<button class="btn btn-secondary btn-sm" data-massal="paket">' + ikon('layers', 'ic-sm') + 'Buat paket</button>' +
       '<button class="btn btn-secondary btn-sm" data-massal="duplikat">' + ikon('dup', 'ic-sm') + 'Duplikat</button>' +
       '<button class="btn btn-secondary btn-sm" data-massal="' + (S.saring.status === 'nonaktif' ? 'aktif' : 'nonaktif') + '">' + (S.saring.status === 'nonaktif' ? 'Aktifkan' : 'Nonaktifkan') + '</button>' +
+      (S.saring.status === 'nonaktif' ? '<button class="btn btn-danger-outline btn-sm" data-massal="hapus" title="Hanya soal nonaktif yang tidak dipakai paket mana pun">' + ikon('trash', 'ic-sm') + 'Hapus permanen</button>' : '') +
       '<button class="btn btn-ghost btn-sm" data-massal="batal">Batal pilih</button>';
     el.onclick = function (e) {
       var b = e.target.closest('[data-massal]'); if (!b) return;
       var ids = Object.keys(S.pilih), a = b.getAttribute('data-massal');
       if (a === 'batal') { S.pilih = {}; renderBank(); return; }
-      if (a === 'paket') { try { sessionStorage.setItem('cbt_paket_awal', JSON.stringify(ids)); } catch (er) { /* abaikan */ } location.hash = '#/paket/baru'; return; }
+      if (a === 'paket') {
+        if (ids.length > 200) { PN.toast('Satu paket berisi paling banyak 200 soal. Kurangi pilihan Anda.', 'warn', 6000); return; }
+        try { sessionStorage.setItem('cbt_paket_awal', JSON.stringify(ids)); } catch (er) { /* abaikan */ } location.hash = '#/paket/baru'; return;
+      }
+      if (a === 'hapus') { hapusPermanen(ids, b); return; }
+      if (a === 'duplikat' && ids.length > 100) { PN.toast('Duplikat paling banyak 100 soal sekali jalan.', 'warn', 6000); return; }
       b.disabled = true;
-      var aksi = a === 'duplikat' ? PN.panggil('duplikatSoal', { ids: ids }) : PN.panggil('statusSoal', { ids: ids, status: a });
+      var aksi = a === 'duplikat' ? PN.panggil('duplikatSoal', { ids: ids }) : bertahap('statusSoal', ids, { status: a });
       aksi.then(function (r) {
         b.disabled = false;
         if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
-        PN.toast(a === 'duplikat' ? ids.length + ' soal diduplikat.' : ids.length + ' soal di' + (a === 'aktif' ? 'aktifkan.' : 'nonaktifkan.'), 'ok');
+        PN.toast(a === 'duplikat' ? ids.length + ' soal diduplikat.' : ids.length + ' soal di' + (a === 'aktif' ? 'aktifkan.' : 'nonaktifkan. Untuk menghapus permanen, pilih saringan Status: Nonaktif.'), 'ok', a === 'nonaktif' ? 6000 : undefined);
         S.pilih = {}; PN.lupakan('bank'); halamanBank([]);
       });
     };
+  }
+
+  /** Panggil aksi untuk banyak id dalam beberapa kelompok (server menerima paling banyak 300 id per panggilan). */
+  function bertahap(aksi, ids, data) {
+    var per = 300, kelompok = [], hasil = [], p = Promise.resolve({ ok: true });
+    for (var i = 0; i < ids.length; i += per) kelompok.push(ids.slice(i, i + per));
+    kelompok.forEach(function (g) {
+      p = p.then(function (r) {
+        if (!r.ok) return r;
+        var d = { ids: g }; Object.keys(data || {}).forEach(function (k) { d[k] = data[k]; });
+        return PN.panggil(aksi, d, { timeout: 120000 }).then(function (x) { if (x.ok) hasil.push(x.data); return x; });
+      });
+    });
+    return p.then(function (r) { return r.ok ? { ok: true, data: hasil } : r; });
+  }
+
+  /** Hapus permanen soal nonaktif: periksa dulu di server, tampilkan yang dilewati, lalu minta konfirmasi. */
+  function hapusPermanen(ids, tombol) {
+    tombol.disabled = true;
+    bertahap('hapusSoal', ids, { periksa: true }).then(function (r) {
+      tombol.disabled = false;
+      if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
+      var t = { n: 0, aktif: 0, paket: 0, milik: 0, akses: 0, hilang: 0 }, paket = [];
+      r.data.forEach(function (x) {
+        t.n += x.n || 0;
+        Object.keys(x.lewati || {}).forEach(function (k) { t[k] += x.lewati[k] || 0; });
+        (x.paket || []).forEach(function (p) { if (paket.indexOf(p) < 0) paket.push(p); });
+      });
+      var alasan = [];
+      if (t.aktif) alasan.push(t.aktif + ' soal masih aktif');
+      if (t.paket) alasan.push(t.paket + ' soal dipakai di paket ' + paket.slice(0, 3).map(function (p) { return '“' + p + '”'; }).join(', ') + (paket.length > 3 ? ' dan lainnya' : '') + ' (keluarkan dulu dari paket draf; soal di paket terkunci tetap disimpan)');
+      if (t.milik) alasan.push(t.milik + ' soal buatan guru lain yang akunnya masih aktif');
+      if (t.akses) alasan.push(t.akses + ' soal di mapel yang tidak Anda ampu');
+      if (t.hilang) alasan.push(t.hilang + ' soal sudah tidak ada');
+      var daftar = alasan.length ? '<p style="margin-bottom:4px"><b>Dilewati:</b></p><ul class="daftar-alasan">' + alasan.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '';
+      if (!t.n) {
+        PN.modal('<div class="modal-kepala"><h2 style="font-size:19px">Tidak ada soal yang bisa dihapus</h2></div><div class="modal-isi">' + daftar + '</div>' +
+          '<div class="modal-kaki"><button type="button" class="btn btn-primary" data-tutup>Tutup</button></div>');
+        $('modal-isi').onclick = function (e) { if (e.target.closest('[data-tutup]')) PN.tutupModal(); };
+        return;
+      }
+      PN.konfirmasi('Hapus permanen ' + t.n + ' soal?', '<p>Soal yang dihapus tidak bisa dikembalikan dari aplikasi. Stimulus dan gambar yang tidak dipakai soal lain ikut dihapus; gambarnya masuk Sampah Google Drive dan masih bisa dipulihkan selama 30 hari.</p>' + daftar,
+        'Hapus ' + t.n + ' soal', true).then(function (ya) {
+        if (!ya) return;
+        PN.toast('Menghapus ' + t.n + ' soal…');
+        bertahap('hapusSoal', ids).then(function (r2) {
+          S.pilih = {}; PN.lupakan('bank');
+          if (!r2.ok) { PN.toast(r2.pesan, 'danger'); halamanBank([]); return; }
+          var n = 0; r2.data.forEach(function (x) { n += x.n || 0; });
+          PN.toast(n + ' soal dihapus permanen.', 'ok');
+          halamanBank([]);
+        });
+      });
+    });
   }
 
   function klikDaftarBank(e) {

@@ -311,6 +311,14 @@ textarea.input { min-height: 88px; resize: vertical; line-height: 1.5; padding-t
   .area-cetak .kartu-kaki .catatan { font-size: 7.3pt; font-style: italic; color: #333; line-height: 1.25; }
   .area-cetak .ttd-kartu { font-size: 7.8pt; line-height: 1.25; }
   .area-cetak .ttd-kartu .ruang-ttd { height: 7.5mm; }
+  /* v1.2.2: daftar guru & slip akun staf */
+  .area-cetak .kecil-dok { font-size: 10pt; }
+  .area-cetak .mono-dok { font: 10.5pt ui-monospace, Consolas, 'Courier New', monospace; }
+  .area-cetak .tabel-dok td div + div { margin-top: .6mm; }
+  .area-cetak .slip .kartu-badan td:first-child { width: 16mm; }
+  .area-cetak .slip-langkah { margin: 1.5mm 0 0; padding-left: 4.5mm; font-size: 8.2pt; line-height: 1.3; }
+  .area-cetak .slip-langkah b { word-break: break-all; }
+  .area-cetak .slip-kaki { border-top: .6pt solid #000; padding-top: 1mm; font-size: 7.4pt; font-style: italic; text-align: center; }
 }
 
 @media (max-width: 1023px) {
@@ -427,3 +435,17 @@ button.tautan { border: 0; background: none; padding: 0; font: inherit; color: v
 .kc-sel .input { padding: 6px 8px; min-height: 34px; font-weight: 600; }
 .kc-sel.terisi { background: var(--ok-tint); border-color: var(--ok-border); }
 @media (max-width: 560px) { .kc-grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); } .kc-tempel { flex-direction: column; } }
+
+/* v1.2.2: pilih semua soal hasil saringan, daftar alasan di dialog hapus */
+.pilih-semua-soal { display: flex; align-items: center; gap: 12px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: #FCFDFE; font-size: 14px; color: var(--muted); cursor: pointer; }
+.pilih-semua-soal input[type="checkbox"] { width: 18px; height: 18px; margin: 0; accent-color: var(--primary); }
+.pilih-semua-soal b { color: var(--text); }
+.daftar-alasan { margin: 0 0 4px; padding-left: 20px; max-height: 240px; overflow-y: auto; font-size: 14px; }
+.daftar-alasan li { margin: 3px 0; }
+@media (max-width: 1023px) {
+  .pilih-semua-soal { padding: 10px 14px; }
+  /* Tabel guru di HP: kotak centang di pojok kanan atas kartu, bukan baris sendiri */
+  .tabel-staf tr { position: relative; }
+  .tabel-staf td.sel-cek { position: absolute; top: 14px; right: 16px; }
+  .tabel-staf td.utama-sel { padding-right: 36px; }
+}

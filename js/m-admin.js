@@ -5,7 +5,7 @@
   'use strict';
   var PN = window.PANEL, $ = PN.$, esc = PN.esc, ikon = PN.ikon;
   var JENIS_UJIAN = ['Ulangan Harian', 'UTS', 'UAS', 'PTS', 'PAS', 'PAT', 'Susulan', 'Remedial', 'Lainnya'];
-  var A = { ds: null, ujian: null, cari: '', rombel: '', status: 'aktif', hal: 0, pilih: {}, lihatSandi: false };
+  var A = { ds: null, ujian: null, cari: '', rombel: '', status: 'aktif', hal: 0, pilih: {}, pilihStaf: {}, lihatSandi: false };
   var admin = function () { return PN.P.peran === 'admin'; };
 
   function muatSekolah(segar) {
@@ -382,11 +382,14 @@
     var ds = A.ds, el = $('st-isi');
     var label = PN.LABEL_PERAN;
     el.innerHTML = '<div class="kepala-bagian"><div><h2>Akun guru, kepala sekolah, dan admin</h2><p>Password sementara tampil sekali dan wajib diganti saat login pertama. Peran pengawas ditetapkan per sesi di Jadwal.</p></div>' +
-      '<div class="baris-aksi"><button class="btn btn-secondary" id="pg-template">' + ikon('download', 'ic-sm') + 'Template guru</button><button class="btn btn-secondary" id="pg-tambah">' + ikon('plus', 'ic-sm') + 'Tambah akun</button>' +
+      '<div class="baris-aksi"><button class="btn btn-secondary" id="pg-template">' + ikon('download', 'ic-sm') + 'Template guru</button><button class="btn btn-secondary" id="pg-cetak">' + ikon('printer', 'ic-sm') + 'Cetak daftar</button>' +
+      '<button class="btn btn-secondary" id="pg-tambah">' + ikon('plus', 'ic-sm') + 'Tambah akun</button>' +
       '<button class="btn btn-primary" id="pg-impor">' + ikon('upload', 'ic-sm') + 'Impor guru</button></div></div>' +
-      '<section class="kartu-blok"><table class="tabel tabel-ringkas tabel-responsif"><thead><tr><th>Nama</th><th>Username</th><th>Peran</th><th>Status</th><th>Login terakhir</th><th></th></tr></thead><tbody>' +
+      '<section class="kartu-blok"><div id="pg-massal" class="bilah-saring" hidden></div><table class="tabel tabel-ringkas tabel-responsif tabel-staf"><thead><tr><th><input type="checkbox" class="kotak-cek" id="pg-semua" aria-label="Pilih semua akun"></th><th>Nama</th><th>Username</th><th>Peran</th><th>Status</th><th>Login terakhir</th><th></th></tr></thead><tbody>' +
       ds.pengguna.sort(function (a, b) { return a.nama.localeCompare(b.nama); }).map(function (u) {
-        return '<tr><td class="utama-sel"><b>' + esc(u.nama) + '</b><span class="sub">' + (u.nip ? 'NIP ' + esc(u.nip) : '') + '</span></td><td data-l="Username" class="mono">' + esc(u.username) + '</td>' +
+        var saya = u.id === PN.P.pengguna.id;
+        return '<tr class="' + (A.pilihStaf[u.id] ? 'pilih' : '') + '"><td class="sel-cek"><input type="checkbox" class="kotak-cek" data-cek-staf="' + esc(u.id) + '"' + (A.pilihStaf[u.id] ? ' checked' : '') + (saya ? ' disabled title="Akun Anda sendiri"' : '') + ' aria-label="Pilih ' + esc(u.nama) + '"></td>' +
+          '<td class="utama-sel"><b>' + esc(u.nama) + '</b><span class="sub">' + (u.nip ? 'NIP ' + esc(u.nip) : '') + '</span></td><td data-l="Username" class="mono">' + esc(u.username) + '</td>' +
           '<td data-l="Peran">' + u.peran.map(function (p) { return '<span class="chip">' + esc(label[p] || p) + '</span>'; }).join(' ') + '</td>' +
           '<td>' + (u.status === 'nonaktif' ? '<span class="pill pill-idle">Nonaktif</span>' : u.terkunci ? '<span class="pill pill-danger">' + ikon('lock') + 'Terkunci</span>' : u.harus_ganti ? '<span class="pill pill-warn">Belum ganti password</span>' : '<span class="pill pill-ok">Aktif</span>') + '</td>' +
           '<td data-l="Login">' + (u.login_terakhir ? PN.tanggalJam(u.login_terakhir) : '-') + '</td>' +
@@ -395,6 +398,20 @@
       }).join('') + '</tbody></table></section>';
     $('pg-tambah').onclick = function () { ubahPengguna(null); };
     $('pg-impor').onclick = imporGuru;
+    $('pg-cetak').onclick = function () { cetakDaftarGuru({}); };
+    el.querySelector('table').onchange = function (e) {
+      if (e.target.id === 'pg-semua') {
+        ds.pengguna.forEach(function (u) { if (u.id === PN.P.pengguna.id) return; if (e.target.checked) A.pilihStaf[u.id] = 1; else delete A.pilihStaf[u.id]; });
+        tabPengguna(); return;
+      }
+      var c = e.target.closest('[data-cek-staf]'); if (!c) return;
+      if (c.checked) A.pilihStaf[c.getAttribute('data-cek-staf')] = 1; else delete A.pilihStaf[c.getAttribute('data-cek-staf')];
+      c.closest('tr').classList.toggle('pilih', c.checked); renderMassalStaf();
+    };
+    var bisaPilih = ds.pengguna.filter(function (u) { return u.id !== PN.P.pengguna.id; }), nPilih = bisaPilih.filter(function (u) { return A.pilihStaf[u.id]; }).length;
+    $('pg-semua').checked = nPilih > 0 && nPilih === bisaPilih.length;
+    $('pg-semua').indeterminate = nPilih > 0 && nPilih < bisaPilih.length;
+    renderMassalStaf();
     $('pg-template').onclick = function () {
       API.muatSkrip('./js/xlsx.js').then(function () {
         return XLSX.tulis([{ nama: 'Guru', lebar: [32, 22, 18, 16, 24], baris: [['Nama', 'NIP', 'Peran', 'Mapel', 'Rombel'],
@@ -419,13 +436,147 @@
     var teks = akun.map(function (a) { return a.nama + '\t' + a.username + '\t' + a.sandi; }).join('\n');
     PN.modal('<div class="modal-kepala"><h2>Password sementara</h2><p>Hanya tampil sekali. Serahkan kepada pemilik akun; wajib diganti saat login pertama.</p></div><div class="modal-isi"><table class="tabel tabel-ringkas"><thead><tr><th>Nama</th><th>Username</th><th>Password sementara</th></tr></thead><tbody>' +
       akun.map(function (a) { return '<tr><td>' + esc(a.nama) + '</td><td class="mono">' + esc(a.username) + '</td><td class="mono"><b>' + esc(a.sandi) + '</b></td></tr>'; }).join('') + '</tbody></table></div>' +
-      '<div class="modal-kaki"><button class="btn btn-secondary" data-salin>' + ikon('copy', 'ic-sm') + 'Salin</button><button class="btn btn-secondary" data-cetak>' + ikon('printer', 'ic-sm') + 'Cetak</button><button class="btn btn-primary" data-tutup>Selesai</button></div>', 'lebar');
+      '<div class="modal-kaki"><button class="btn btn-secondary" data-salin>' + ikon('copy', 'ic-sm') + 'Salin</button><button class="btn btn-secondary" data-cetak>' + ikon('printer', 'ic-sm') + 'Cetak slip akun</button><button class="btn btn-primary" data-tutup>Selesai</button></div>', 'lebar');
     $('modal-isi').onclick = function (e) {
       if (e.target.closest('[data-salin]') && navigator.clipboard) navigator.clipboard.writeText(teks).then(function () { PN.toast('Disalin.', 'ok'); });
-      if (e.target.closest('[data-cetak]')) PN.cetak('<div class="halaman"><h2>Akun Panel Staf Digital CBT</h2><table><thead><tr><th>Nama</th><th>Username</th><th>Password sementara</th></tr></thead><tbody>' +
-        akun.map(function (a) { return '<tr><td>' + esc(a.nama) + '</td><td>' + esc(a.username) + '</td><td><b>' + esc(a.sandi) + '</b></td></tr>'; }).join('') + '</tbody></table><p>Password wajib diganti saat login pertama.</p></div>', 'Akun staf');
+      if (e.target.closest('[data-cetak]')) cetakSlipAkun(akun);
       if (e.target.closest('[data-tutup]')) { PN.tutupModal(); muatSekolah(true).then(tabPengguna); }
     };
+  }
+
+  // ---- v1.2.2: aksi massal akun staf, cetak daftar guru, slip akun ----
+  function renderMassalStaf() {
+    var el = $('pg-massal'); if (!el) return;
+    var ids = Object.keys(A.pilihStaf);
+    el.hidden = !ids.length;
+    el.innerHTML = '<b>' + ids.length + ' akun dipilih</b><span class="spasi"></span>' +
+      '<button class="btn btn-secondary btn-sm" data-ms="nonaktif">Nonaktifkan</button><button class="btn btn-secondary btn-sm" data-ms="aktif">Aktifkan</button>' +
+      '<button class="btn btn-secondary btn-sm" data-ms="cetak">' + ikon('printer', 'ic-sm') + 'Cetak daftar</button>' +
+      '<button class="btn btn-danger-outline btn-sm" data-ms="hapus" title="Hanya akun yang belum punya soal, paket, tugas pengawas, atau koreksi esai">' + ikon('trash', 'ic-sm') + 'Hapus permanen</button>' +
+      '<button class="btn btn-ghost btn-sm" data-ms="batal">Batal</button>';
+    el.onclick = function (e) {
+      var b = e.target.closest('[data-ms]'); if (!b) return;
+      var m = b.getAttribute('data-ms');
+      if (m === 'batal') { A.pilihStaf = {}; tabPengguna(); return; }
+      if (m === 'cetak') { cetakDaftarGuru({ ids: A.pilihStaf, nonaktif: true }); return; }
+      if (m === 'hapus') { hapusStaf(ids, b); return; }
+      ubahStatusStaf(ids, m, b);
+    };
+  }
+
+  function ubahStatusStaf(ids, status, tombol) {
+    if (tombol) tombol.disabled = true;
+    PN.panggil('statusPengguna', { ids: ids, status: status }).then(function (r) {
+      if (tombol) tombol.disabled = false;
+      if (!r.ok) { PN.toast(r.pesan, 'danger', 6000); return; }
+      PN.toast(r.data.n ? r.data.n + ' akun di' + (status === 'aktif' ? 'aktifkan.' : 'nonaktifkan.') : 'Status akun sudah sesuai.', 'ok');
+      if (r.data.pengawas && r.data.pengawas.length) PN.toast(r.data.pengawas.join(', ') + ' masih ditugaskan sebagai pengawas sesi yang belum selesai. Ganti pengawasnya di Jadwal Ujian.', 'warn', 10000);
+      A.pilihStaf = {}; PN.segarkanBoot(); muatSekolah(true).then(tabPengguna);
+    });
+  }
+
+  /** Hapus permanen akun: server memeriksa jejak dulu, lalu admin mengonfirmasi akun yang bisa dihapus. */
+  function hapusStaf(ids, tombol) {
+    tombol.disabled = true;
+    PN.panggil('hapusPengguna', { ids: ids, periksa: true }).then(function (r) {
+      tombol.disabled = false;
+      if (!r.ok) { PN.toast(r.pesan, 'danger', 6000); return; }
+      var bisa = r.data.bisa, tidak = r.data.tidak;
+      var htmlTidak = tidak.length ? '<p style="margin:12px 0 4px"><b>Tidak bisa dihapus (' + tidak.length + ')</b>, karena sudah punya jejak di aplikasi. Nonaktifkan saja agar tidak bisa login, sementara namanya tetap tercantum di bank soal, berita acara, dan arsip:</p>' +
+        '<ul class="daftar-alasan">' + tidak.map(function (x) { return '<li><b>' + esc(x.nama) + '</b> — ' + esc(x.alasan) + (x.nonaktif ? ' <span class="pill pill-idle">sudah nonaktif</span>' : '') + '</li>'; }).join('') + '</ul>' : '';
+      var nonaktifkan = tidak.filter(function (x) { return !x.nonaktif && x.alasan !== 'akun Anda sendiri'; });
+      if (!bisa.length) {
+        PN.modal('<div class="modal-kepala"><h2 style="font-size:19px">Tidak ada akun yang bisa dihapus</h2></div><div class="modal-isi">' + htmlTidak + '</div>' +
+          '<div class="modal-kaki"><button type="button" class="btn btn-secondary" data-tutup>Tutup</button>' +
+          (nonaktifkan.length ? '<button type="button" class="btn btn-primary" data-nonaktif>Nonaktifkan ' + nonaktifkan.length + ' akun</button>' : '') + '</div>');
+        $('modal-isi').onclick = function (e) {
+          if (e.target.closest('[data-tutup]')) PN.tutupModal();
+          if (e.target.closest('[data-nonaktif]')) { PN.tutupModal(); ubahStatusStaf(nonaktifkan.map(function (x) { return x.id; }), 'nonaktif'); }
+        };
+        return;
+      }
+      PN.konfirmasi('Hapus permanen ' + bisa.length + ' akun?', '<p>Akun berikut belum pernah dipakai untuk membuat soal, menyusun paket, mengawas, atau menilai esai. Akun dan data pengampunya dihapus dan tidak bisa dikembalikan dari aplikasi.</p>' +
+        '<ul class="daftar-alasan">' + bisa.map(function (x) { return '<li><b>' + esc(x.nama) + '</b></li>'; }).join('') + '</ul>' + htmlTidak, 'Hapus ' + bisa.length + ' akun', true).then(function (ya) {
+        if (!ya) return;
+        PN.panggil('hapusPengguna', { ids: bisa.map(function (x) { return x.id; }) }).then(function (r2) {
+          if (!r2.ok) { PN.toast(r2.pesan, 'danger', 6000); return; }
+          PN.toast(r2.data.n + ' akun dihapus permanen' + (r2.data.pengampu ? ' beserta ' + r2.data.pengampu + ' data pengampu.' : '.'), 'ok', 6000);
+          A.pilihStaf = {}; PN.segarkanBoot(); muatSekolah(true).then(tabPengguna);
+        });
+      });
+    });
+  }
+
+  /** Identitas sekolah untuk dokumen cetak, diambil sekali per data sekolah yang dimuat. */
+  function sekolahDok() {
+    if (A.ds && A.ds._sekolah) return Promise.resolve(A.ds._sekolah);
+    return PN.panggil('dokumen', { jenis: 'kartu', rombel: ['__tidak_ada__'] }).then(function (r) {
+      if (!r.ok) throw new Error(r.pesan);
+      if (A.ds) A.ds._sekolah = r.data.sekolah;
+      return r.data.sekolah;
+    });
+  }
+
+  /**
+   * Daftar Guru dan Staf berkop sekolah: nama, NIP, peran, mapel & rombel yang diampu, tanda tangan kepala sekolah.
+   * opsi: { ids: {id: 1} (hanya akun terpilih), nonaktif: true (ikut akun nonaktif), username: true (kolom username) }
+   */
+  function cetakDaftarGuru(opsi) {
+    opsi = opsi || {};
+    muatSekolah().then(function (ds) { return sekolahDok().then(function (sek) { return [ds, sek]; }); }).then(function (x) {
+      var ds = x[0], sek = x[1], label = PN.LABEL_PERAN, mapel = {}, rombel = {}, ampu = {};
+      ds.master.mapel.forEach(function (m) { mapel[m.id] = m.nama || m.kode || m.id; });
+      ds.master.rombel.forEach(function (r) { rombel[r.id] = r.nama; });
+      ds.master.pengampu.forEach(function (p) {
+        var g = ampu[p.id_guru] = ampu[p.id_guru] || {}, m = mapel[p.id_mapel] || p.id_mapel;
+        (g[m] = g[m] || []).push(rombel[p.id_rombel] || p.id_rombel);
+      });
+      var daftar = ds.pengguna.filter(function (u) {
+        return (opsi.ids ? opsi.ids[u.id] : true) && (opsi.nonaktif || u.status !== 'nonaktif');
+      }).sort(function (a, b) {
+        var ka = a.peran.indexOf('kepsek') > -1 ? 0 : 1, kb = b.peran.indexOf('kepsek') > -1 ? 0 : 1;
+        return ka - kb || a.nama.localeCompare(b.nama, 'id');
+      });
+      if (!daftar.length) { PN.toast('Tidak ada akun untuk dicetak.', 'warn'); return; }
+      var adaNonaktif = daftar.some(function (u) { return u.status === 'nonaktif'; });
+      var urutRombel = function (a, b) { return a.localeCompare(b, 'id', { numeric: true }); };
+      var isi = daftar.map(function (u, i) {
+        var g = ampu[u.id] || {}, mp = Object.keys(g).sort(function (a, b) { return a.localeCompare(b, 'id'); });
+        return '<tr><td class="tengah">' + (i + 1) + '</td><td><b>' + esc(u.nama) + '</b>' + (u.nip ? '<br><span class="kecil-dok">NIP. ' + esc(u.nip) + '</span>' : '') + '</td>' +
+          '<td>' + esc(u.peran.map(function (p) { return label[p] || p; }).join(', ')) + '</td>' +
+          '<td>' + (mp.length ? mp.map(function (m) { return '<div><b>' + esc(m) + '</b>: ' + esc(g[m].sort(urutRombel).join(', ')) + '</div>'; }).join('') : '-') + '</td>' +
+          (opsi.username ? '<td class="mono-dok">' + esc(u.username) + '</td>' : '') +
+          (adaNonaktif ? '<td class="tengah">' + (u.status === 'nonaktif' ? 'Nonaktif' : 'Aktif') + '</td>' : '') + '</tr>';
+      }).join('');
+      var nGuru = daftar.filter(function (u) { return u.peran.indexOf('guru') > -1; }).length;
+      PN.cetak('<div class="halaman">' + kopSekolah(sek) + judulDok('DAFTAR GURU DAN STAF', [sek.tahun ? 'TAHUN PELAJARAN ' + sek.tahun : '']) +
+        '<table class="tabel-dok"><thead><tr><th style="width:9mm">No</th><th>Nama / NIP</th><th style="width:30mm">Peran</th><th>Mata Pelajaran dan Rombel yang Diampu</th>' +
+        (opsi.username ? '<th style="width:30mm">Username</th>' : '') + (adaNonaktif ? '<th style="width:19mm">Status</th>' : '') + '</tr></thead><tbody>' + isi + '</tbody></table>' +
+        '<table class="tanpa-garis rekap-dok"><tr><td>Jumlah</td><td>:</td><td>' + daftar.length + ' orang (' + nGuru + ' guru)</td></tr></table>' +
+        ttd([null, { atas: esc(tempatTtd(sek)) + ', ' + tanggalId(), jabatan: 'Kepala Sekolah', nama: sek.kepsek, nip: sek.nip_kepsek }]) + '</div>', 'Daftar Guru dan Staf');
+    }).catch(function (e) { PN.toast(e.message, 'danger'); });
+  }
+
+  /** Slip akun per orang berisi password sementara, 8 slip per A4 dengan garis potong. */
+  function cetakSlipAkun(akun) {
+    sekolahDok().catch(function () { return {}; }).then(function (sek) {
+      var logo = gambarSah(sek.logo) ? sek.logo : gambarSah(sek.logo_kiri) ? sek.logo_kiri : '', label = PN.LABEL_PERAN;
+      var alamat = location.origin + location.pathname.replace(/index\.html$/, '');
+      var hal = [];
+      for (var i = 0; i < akun.length; i += 8) hal.push(akun.slice(i, i + 8));
+      PN.cetak(hal.map(function (g) {
+        return '<div class="halaman hal-kartu"><div class="kartu-grid">' + g.map(function (a) {
+          return '<div class="kartu-sel"><div class="kartu slip"><div class="kartu-kepala">' + (logo ? '<img src="' + esc(logo) + '" alt="">' : '') +
+            '<div><b>AKUN PANEL STAF · DIGITAL CBT</b><span>' + esc(String(sek.nama || '').toUpperCase()) + '</span></div></div>' +
+            '<div class="kartu-badan"><table class="tanpa-garis"><tr><td>Nama</td><td>:</td><td><b>' + esc(a.nama) + '</b></td></tr>' +
+            (a.peran && a.peran.length ? '<tr><td>Peran</td><td>:</td><td>' + esc(a.peran.map(function (p) { return label[p] || p; }).join(', ')) + '</td></tr>' : '') +
+            '<tr><td>Username</td><td>:</td><td><span class="akun">' + esc(a.username) + '</span></td></tr>' +
+            '<tr><td>Password</td><td>:</td><td><span class="akun">' + esc(a.sandi) + '</span> (sementara)</td></tr></table>' +
+            '<ol class="slip-langkah"><li>Buka <b>' + esc(alamat) + '</b></li><li>Pilih <b>Guru &amp; Staf</b>, lalu masuk dengan username dan password di atas.</li><li>Buat password baru. Password sementara ini tidak berlaku lagi setelah diganti.</li></ol></div>' +
+            '<div class="slip-kaki">Rahasiakan slip ini dan jangan berikan password kepada siapa pun.</div></div></div>';
+        }).join('') + '</div></div>';
+      }).join(''), 'Slip Akun Staf');
+    });
   }
 
   function ubahPengguna(u) {
@@ -902,7 +1053,7 @@
   function halamanCetak(bagian) {
     var tab = bagian[0] || 'kartu';
     PN.judul('Cetak Dokumen');
-    var tabs = [['kartu', 'Kartu peserta'], ['hadir', 'Daftar hadir'], ['pengawas', 'Jadwal pengawas'], ['berita', 'Berita acara']];
+    var tabs = [['kartu', 'Kartu peserta'], ['hadir', 'Daftar hadir'], ['pengawas', 'Jadwal pengawas'], ['berita', 'Berita acara'], ['guru', 'Daftar guru']];
     PN.konten().innerHTML = '<nav class="tab-bar">' + tabs.map(function (t) { return '<a href="#/cetak/' + t[0] + '" class="' + (tab === t[0] ? 'aktif' : '') + '">' + t[1] + '</a>'; }).join('') + '</nav><section class="kartu-blok" style="padding:20px" id="ct-isi"><div class="kerangka-muat"></div></section>' +
       '<p class="muted kecil" style="margin:10px 2px">Kop dokumen memakai identitas di <a href="#/pengaturan">Pengaturan → Identitas &amp; kop dokumen</a>. Pilih kertas A4 dan skala 100% di jendela cetak.</p>';
     var el = $('ct-isi');
@@ -927,6 +1078,17 @@
             cetakKartu(r.data.peserta, rbp, { foto: $('ct-foto').checked });
           });
         };
+      }, galatHalaman);
+      return;
+    }
+    if (tab === 'guru') {
+      muatSekolah(true).then(function (ds) {
+        var n = ds.pengguna.filter(function (u) { return u.status !== 'nonaktif'; }).length, nn = ds.pengguna.length - n;
+        el.innerHTML = '<p class="muted" style="margin-top:0">Daftar akun guru dan staf beserta mata pelajaran dan rombel yang diampu, dengan tanda tangan kepala sekolah. Kepala sekolah di urutan pertama, lainnya urut nama. Password tidak ikut dicetak.</p>' +
+          '<div class="baris-aksi" style="gap:18px"><label class="sakelar"><input type="checkbox" id="ct-nonaktif"' + (nn ? '' : ' disabled') + '><i></i>Sertakan akun nonaktif (' + nn + ')</label>' +
+          '<label class="sakelar"><input type="checkbox" id="ct-username"><i></i>Tampilkan username</label></div>' +
+          '<div class="baris-aksi kanan" style="margin-top:16px"><button class="btn btn-primary" id="ct-cetak"' + (ds.pengguna.length ? '' : ' disabled') + '>' + ikon('printer', 'ic-sm') + 'Cetak daftar guru (' + n + ' akun aktif)</button></div>';
+        $('ct-cetak').onclick = function () { cetakDaftarGuru({ nonaktif: $('ct-nonaktif').checked, username: $('ct-username').checked }); };
       }, galatHalaman);
       return;
     }
@@ -1111,15 +1273,15 @@
           '<button type="button" class="btn btn-ghost btn-sm" data-logo-hapus="' + k + '">Hapus</button></div><input type="hidden" data-k="' + k + '" value="' + esc(v[k]) + '"></div><span class="hint">' + esc(hint) + '</span></div>';
       };
       $('pt-isi').innerHTML = '<section class="kartu-blok" style="padding:20px"><h2 style="font-size:17px;margin-bottom:14px">Identitas sekolah</h2><div class="grid-form">' +
-        f('nama_sekolah', 'Nama sekolah') + f('npsn', 'NPSN') + f('alamat', 'Alamat', '', 'Mis. Jl. Raya Batipuh No. 1, Kec. Batipuh') + f('kabupaten', 'Kabupaten/kota') + f('provinsi', 'Provinsi') +
+        f('nama_sekolah', 'Nama sekolah') + f('npsn', 'NPSN') + f('alamat', 'Alamat', '', 'Mis. Jl. Pendidikan No. 1, Kecamatan …') + f('kabupaten', 'Kabupaten/kota') + f('provinsi', 'Provinsi') +
         f('kepsek_nama', 'Nama kepala sekolah') + f('kepsek_nip', 'NIP kepala sekolah') + f('tahun_pelajaran', 'Tahun pelajaran') +
         '<label class="field"><span class="label">Semester</span><select class="input" data-k="semester"><option' + (v.semester === 'Ganjil' ? ' selected' : '') + '>Ganjil</option><option' + (v.semester === 'Genap' ? ' selected' : '') + '>Genap</option></select></label>' +
         '</div></section>' +
         '<section class="kartu-blok" style="padding:20px"><h2 style="font-size:17px;margin-bottom:6px">Kop dokumen &amp; logo</h2><p class="muted kecil" style="margin:0 0 14px">Dipakai di kartu peserta, daftar hadir, jadwal pengawas, berita acara, dan laporan nilai.</p><div class="grid-form">' +
-        f('kop_instansi', 'Baris kop 1 (instansi)', '', 'Kosongkan untuk dibuat dari kabupaten, mis. PEMERINTAH KABUPATEN TANAH DATAR.', ' placeholder="PEMERINTAH KABUPATEN …"') +
+        f('kop_instansi', 'Baris kop 1 (instansi)', '', 'Kosongkan untuk dibuat dari kabupaten, mis. PEMERINTAH KABUPATEN …', ' placeholder="PEMERINTAH KABUPATEN …"') +
         f('kop_dinas', 'Baris kop 2 (dinas)', '', 'Boleh kosong.', ' placeholder="DINAS PENDIDIKAN DAN KEBUDAYAAN"') +
         f('kontak', 'Kontak di kop', '', 'Boleh kosong.', ' placeholder="Telp. (0752) … · Email: … · Kode Pos …"') +
-        f('tempat_ttd', 'Tempat tanda tangan', '', 'Kosongkan untuk memakai nama kabupaten.', ' placeholder="Batipuh"') +
+        f('tempat_ttd', 'Tempat tanda tangan', '', 'Kosongkan untuk memakai nama kabupaten.', ' placeholder="Nama kecamatan/kota"') +
         fLogo('logo_kiri', 'Logo kiri kop (pemda)', 'PNG/JPG; dikecilkan otomatis. Boleh kosong.') +
         fLogo('logo', 'Logo sekolah', 'Tampil di layar masuk dan kanan kop (kiri bila logo pemda kosong).') +
         '</div><div id="pt-kop-contoh" class="kop-contoh"></div></section>' +
