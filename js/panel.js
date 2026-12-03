@@ -23,7 +23,7 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.2';
+  var VERSI_TAMPILAN = '1.2.3';
   // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
   (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
@@ -630,7 +630,13 @@
     return 'aktif';
   }
   function kini(d) { return d.sekarang + (Date.now() - P.pantau.diterima); }
+  /** v1.2.3: layar siswa sedang terkunci (menunggu PIN pengawas), dihitung dari laporan terakhir perangkat. */
+  function terkunci(x, d) {
+    var n = Number(d.batas_sering_keluar) || 0;
+    return !!d.kunci_keluar && n > 0 && x.s === 'aktif' && Math.floor(x.k / n) > Number(x.u || 0);
+  }
   function pillSt(x, d) {
+    if (terkunci(x, d)) return '<span class="pill pill-danger">' + ikon('lock') + 'Terkunci</span>';
     var g = golongan(x, d), L = LABEL_ST[g];
     var label = x.s === 'dikumpulkan' ? 'Dikumpulkan pengawas' : x.s === 'terlambat' ? 'Terlambat' : L[2];
     return '<span class="pill ' + (x.s === 'terlambat' ? 'pill-warn' : L[0]) + '">' + (L[1] ? ikon(L[1]) : '<i class="titik-status"></i>') + label + '</span>';
@@ -688,6 +694,11 @@
         '<button type="button" class="btn btn-primary btn-lg btn-block" data-token="' + (s.status === 'Token aktif' ? 'ganti' : 'buka') + '">' + ikon('unlock', 'ic-sm') + (s.status === 'Token aktif' ? 'Buka Token Baru' : 'Buka Token') + '</button>' +
         '<p class="hint">' + (s.paket_dikunci ? 'Saat token dibuka, paket soal disiapkan di server agar login siswa cepat.' : '<b style="color:var(--danger)">Paket soal sesi ini belum dikunci guru.</b>') + '</p>';
     }
+    var kk = P.pantau.data.kunci_keluar;
+    if (kk && kk.pin && s.status !== 'Ditutup') {
+      h += '<div class="pin-kunci"><span>' + ikon('key', 'ic-sm') + 'PIN buka kunci layar siswa</span><b class="mono">' + esc(kk.pin.slice(0, 3) + ' ' + kk.pin.slice(3)) + '</b>' +
+        '<small>Ketik di perangkat siswa yang layarnya terkunci. Jangan dibacakan.</small></div>';
+    }
     $('p-token').innerHTML = h;
     $('p-token').onclick = aksiToken;
   }
@@ -731,7 +742,8 @@
     $('p-rekap').innerHTML = '<div class="rekap-kepala"><h3>Rekapitulasi Kehadiran &amp; Status</h3><span class="chip">Total ' + n.semua + ' siswa</span></div>' +
       '<div class="saring">' + tombol('belum', 'Belum login', 'user-x') + tombol('aktif', 'Aktif', '') + tombol('sinyal', 'Sinyal > 5 mnt', 'wifi-off') +
       tombol('keluar', 'Sering keluar', 'alert') + tombol('selesai', 'Selesai', 'check') + '</div>' +
-      '<p class="hint">' + ikon('info', 'ic-sm') + 'Ketuk angka untuk menyaring. Merah berarti keluar halaman ' + P.pantau.data.batas_sering_keluar + ' kali atau lebih.</p>';
+      '<p class="hint">' + ikon('info', 'ic-sm') + 'Ketuk angka untuk menyaring. Merah berarti keluar halaman ' + P.pantau.data.batas_sering_keluar + ' kali atau lebih.' +
+      (P.pantau.data.kunci_keluar ? ' Layar siswa terkunci otomatis setiap ' + P.pantau.data.batas_sering_keluar + ' kali keluar.' : '') + '</p>';
     $('p-rekap').onclick = function (e) {
       var b = e.target.closest('[data-saring]'); if (!b) return;
       var k = b.getAttribute('data-saring');
@@ -778,6 +790,7 @@
       '<div class="detail-baris"><span>Status</span>' + pillSt(x, d) + '</div>' +
       '<div class="detail-baris"><span>Kemajuan</span><b>' + x.j + ' / ' + x.n + ' soal' + (x.n ? ' (' + Math.round(x.j / x.n * 100) + '%)' : '') + '</b></div>' +
       '<div class="detail-baris"><span>Keluar halaman</span><b style="' + (x.k >= d.batas_sering_keluar ? 'color:var(--danger)' : '') + '">' + x.k + ' kali</b></div>' +
+      (d.kunci_keluar ? '<div class="detail-baris"><span>Kunci layar</span><b' + (terkunci(x, d) ? ' style="color:var(--danger)">Terkunci, ketik PIN di perangkat siswa' : '>' + (x.u ? 'Sudah dibuka ' + x.u + ' kali' : 'Tidak terkunci')) + '</b></div>' : '') +
       '<div class="detail-baris"><span>Sinyal terakhir</span><b>' + (x.t ? lalu(x.t, sekarang) : '-') + '</b></div>' +
       '<div class="detail-baris"><span>Mulai · batas waktu</span><b>' + (x.m ? jam(x.m) + ' · ' + jam(x.b) + (x.tb ? ' (+' + x.tb + ' mnt)' : '') : '-') + '</b></div>' +
       (x.kb ? '<div class="detail-baris"><span>Kode bukti</span><b class="mono">' + esc(x.kb) + '</b></div>' : '') +

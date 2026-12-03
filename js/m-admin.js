@@ -1293,6 +1293,8 @@
         f('masa_sanggah_hari', 'Masa sanggah (hari)', 'number', 'Rekaman Jawaban dihapus setelah ini, dihitung dari publikasi nilai.') +
         f('batas_karakter_esai', 'Batas karakter jawaban esai', 'number') + f('batas_sering_keluar', 'Batas "sering keluar halaman"', 'number') +
         f('jeda_kumpul_detik', 'Jeda acak pengumpulan otomatis (detik)', 'number') + f('sinkron_min_detik', 'Sinkron tercepat (detik)', 'number') + f('sinkron_maks_detik', 'Sinkron terlama (detik)', 'number') +
+        '<div class="field"><label class="sakelar"><input type="checkbox" data-k="sakelar_kunci_keluar"' + (v.sakelar_kunci_keluar === '1' ? ' checked' : '') + '><i></i>Kunci layar siswa setelah batas keluar halaman</label>' +
+        '<span class="hint">Setiap kali mencapai batas di atas (3, 6, 9, …), layar ujian siswa berhenti dan baru terbuka bila pengawas mengetik PIN di perangkat siswa. PIN tampil di Panel Pengawas. Waktu ujian tetap berjalan. Berlaku untuk siswa yang masuk ruang setelah disimpan.</span></div>' +
         '</div></section>' +
         '<section class="kartu-blok" style="padding:20px"><h2 style="font-size:17px;margin-bottom:6px">Sakelar fitur</h2><p class="muted kecil" style="margin:0 0 14px">Matikan sementara fitur pendukung yang bermasalah menjelang ujian; jalur cadangannya otomatis dipakai.</p><div class="grid-form">' +
         SAKELAR.map(function (s) { return '<div class="field"><label class="sakelar"><input type="checkbox" data-k="' + s[0] + '"' + (v[s[0]] === '1' ? ' checked' : '') + '><i></i>' + s[1] + '</label><span class="hint">' + s[2] + '</span></div>'; }).join('') + '</div></section>' +

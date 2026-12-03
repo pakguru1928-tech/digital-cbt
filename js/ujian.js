@@ -305,7 +305,7 @@
       peserta: d.peserta, ujian: d.ujian, sesi: d.sesi, aturan: d.aturan || {}, paket: d.paket, benih: d.benih,
       mulai: d.mulai, batas: d.batas, offset: API.offset,
       urutan: null, uo: {}, jawaban: {}, ragu: {}, idx: 0, skala: 1,
-      seq: 0, seqKirim: 0, keluar: 0, kirimTerakhir: 0, peringatan: {}
+      seq: 0, seqKirim: 0, keluar: 0, buka: 0, kirimTerakhir: 0, peringatan: {}
     };
     if (d.lanjut) {
       S.jawaban = d.lanjut.jawaban || {};
@@ -313,12 +313,13 @@
       if (Array.isArray(d.lanjut.urutan_soal) && d.lanjut.urutan_soal.length) S.urutan = d.lanjut.urutan_soal;
       S.uo = d.lanjut.urutan_opsi || {};
       S.keluar = d.lanjut.keluar || 0;
+      S.buka = d.lanjut.buka || 0;
       S.seq = S.seqKirim = d.lanjut.seq || 0;
     }
     // Jawaban di perangkat ini lebih baru daripada di server (mis. masuk ulang setelah tiket kedaluwarsa)
     if (lama && lama.jawaban && lama.peserta && lama.sesi && lama.peserta.username === d.peserta.username &&
         lama.sesi.id === d.sesi.id && (lama.seq || 0) > S.seq) {
-      ['jawaban', 'ragu', 'urutan', 'uo', 'keluar', 'seq', 'idx', 'skala'].forEach(function (k) { if (lama[k] !== undefined) S[k] = lama[k]; });
+      ['jawaban', 'ragu', 'urutan', 'uo', 'keluar', 'buka', 'pinSalah', 'pinTunggu', 'seq', 'idx', 'skala'].forEach(function (k) { if (lama[k] !== undefined) S[k] = lama[k]; });
     }
   }
 
@@ -548,6 +549,8 @@
     var pertama = S.kirimTerakhir ? Math.max(5000, intervalAcak() - (Date.now() - S.kirimTerakhir)) : 20000 + Math.random() * 70000;
     jadwalSinkron(pertama);
     history.pushState({ ujian: 1 }, '');
+    jagaLayar();
+    if (perluKunci()) tampilKunci(); else sembunyikanKunci();
   }
 
   function jumlahTerjawab() {
@@ -823,6 +826,7 @@
       }
     });
     if (!$('modal-ringkasan').hidden) $('ringkas-sisa').textContent = fmtJam(s);
+    if (!$('kunci-layar').hidden) $('kl-sisa').textContent = fmtJam(s);
     if (s <= 0) { kunci(true); return; }
     timerTick = setTimeout(tick, 1000 - (API.sekarang() % 1000) + 10);
   }
@@ -848,7 +852,7 @@
   function payload() {
     return {
       q: S.seq, j: S.jawaban, r: Object.keys(S.ragu).filter(function (k) { return S.ragu[k]; }),
-      us: S.urutan, uo: S.uo, k: S.keluar, h: jumlahTerjawab(), n: S.urutan.length
+      us: S.urutan, uo: S.uo, k: S.keluar, h: jumlahTerjawab(), n: S.urutan.length, u: S.buka || 0
     };
   }
 
@@ -891,6 +895,123 @@
   }
 
   // =========================================================================
+  // v1.2.3 Kunci layar setelah batas keluar halaman (sakelar_kunci_keluar)
+  // Layar terkunci setiap kali jumlah keluar halaman mencapai kelipatan batas (3, 6, 9, …) dan
+  // baru terbuka bila pengawas mengetik PIN sesi di perangkat ini. PIN diperiksa di perangkat
+  // (tanpa sinyal) terhadap sidik SHA-256 dari server; PIN-nya sendiri tidak pernah dikirim ke siswa.
+  // Waktu ujian tetap berjalan; bila habis, jawaban tetap dikunci dan dikumpulkan otomatis.
+  // =========================================================================
+  var timerPin = null;
+  function aturanKunci() { var k = S && S.aturan && S.aturan.kunci_keluar; return k && Number(k.n) > 0 && k.ph ? k : null; }
+  function perluKunci() {
+    var k = aturanKunci();
+    return !!k && S.status === 'mengerjakan' && Math.floor((S.keluar || 0) / Number(k.n)) > (S.buka || 0);
+  }
+  function aturInert(on) {
+    Array.prototype.forEach.call($('layar-ujian').children, function (c) {
+      if (c.id === 'kunci-layar') return;
+      if (on) c.setAttribute('inert', ''); else c.removeAttribute('inert');
+    });
+  }
+  function tampilKunci() {
+    if (!perluKunci()) return;
+    var el = $('kunci-layar'), baru = el.hidden;
+    tutupSemuaModal(); tutupLaci();
+    $('kl-teks').textContent = 'Anda sudah meninggalkan halaman ujian ' + S.keluar + ' kali. Panggil pengawas untuk membuka layar ini.';
+    $('kl-sisa').textContent = fmtJam(sisaMs());
+    el.hidden = false; aturInert(true);
+    if (!cekTungguPin()) setTimeout(function () { var i = $('kl-pin'); if (i && !el.hidden) i.focus(); }, 60);
+    // Kabari pengawas secepatnya (sinkron biasa baru 2–3 menit lagi); kejadian ini jarang, bebannya kecil
+    if (baru && !sinkronJalan) jadwalSinkron(1500 + Math.random() * 2500);
+  }
+  function sembunyikanKunci() {
+    var el = $('kunci-layar'); if (!el) return;
+    el.hidden = true; aturInert(false); clearTimeout(timerPin);
+  }
+  function galatPin(t) { var g = $('kl-galat'); g.textContent = t; g.hidden = false; }
+  /** Setelah 5 PIN salah, isian dikunci 60 detik (tersimpan di perangkat, tidak hilang saat muat ulang). */
+  function cekTungguPin() {
+    var sisa = (S.pinTunggu || 0) - Date.now(), i = $('kl-pin'), b = $('kl-buka');
+    clearTimeout(timerPin);
+    if (sisa > 0) {
+      i.disabled = b.disabled = true;
+      galatPin('Terlalu banyak PIN salah. Coba lagi dalam ' + Math.ceil(sisa / 1000) + ' detik.');
+      timerPin = setTimeout(cekTungguPin, 1000);
+      return true;
+    }
+    if (i.disabled) { i.disabled = b.disabled = false; $('kl-galat').hidden = true; if (!$('kunci-layar').hidden) i.focus(); }
+    return false;
+  }
+  function bukaKunciPin(e) {
+    e.preventDefault();
+    var k = aturanKunci();
+    if (!k || !perluKunci()) { sembunyikanKunci(); return; }
+    if (cekTungguPin()) return;
+    var i = $('kl-pin'), pin = i.value.replace(/\D/g, '');
+    if (pin.length !== 6) { galatPin('PIN terdiri dari 6 angka.'); return; }
+    if (sha256(pin + '|' + S.sesi.id) !== String(k.ph).toLowerCase()) {
+      S.pinSalah = (S.pinSalah || 0) + 1;
+      if (S.pinSalah >= 5) { S.pinSalah = 0; S.pinTunggu = Date.now() + 60e3; }
+      simpan(); i.value = '';
+      if (!cekTungguPin()) { galatPin('PIN salah. Minta pengawas mengetik ulang.'); i.focus(); }
+      return;
+    }
+    // Buka semua tingkat yang tertunda sekaligus: kunci berikutnya pada kelipatan batas berikutnya
+    S.buka = Math.floor((S.keluar || 0) / Number(k.n));
+    S.pinSalah = 0; S.pinTunggu = 0;
+    simpan();
+    i.value = ''; $('kl-galat').hidden = true;
+    sembunyikanKunci();
+    toast('Layar dibuka oleh pengawas. Silakan lanjutkan mengerjakan.', 'ok', 5000);
+    if (!sinkronJalan) jadwalSinkron(2000 + Math.random() * 3000);
+  }
+
+  /** SHA-256 (hex) tanpa pustaka, agar PIN bisa diperiksa di perangkat apa pun tanpa sinyal. */
+  function sha256(teks) {
+    var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
+      0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
+      0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
+      0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    var H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var rr = function (v, n) { return (v >>> n) | (v << (32 - n)); };
+    var s = unescape(encodeURIComponent(String(teks))), b = [], w = [], i, j;
+    for (i = 0; i < s.length; i++) b.push(s.charCodeAt(i));
+    var bit = s.length * 8;
+    b.push(0x80);
+    while (b.length % 64 !== 56) b.push(0);
+    b.push(0, 0, 0, 0, (bit >>> 24) & 255, (bit >>> 16) & 255, (bit >>> 8) & 255, bit & 255);
+    for (i = 0; i < b.length; i += 64) {
+      for (j = 0; j < 16; j++) w[j] = (b[i + 4 * j] << 24) | (b[i + 4 * j + 1] << 16) | (b[i + 4 * j + 2] << 8) | b[i + 4 * j + 3];
+      for (j = 16; j < 64; j++) {
+        var s0 = rr(w[j - 15], 7) ^ rr(w[j - 15], 18) ^ (w[j - 15] >>> 3), s1 = rr(w[j - 2], 17) ^ rr(w[j - 2], 19) ^ (w[j - 2] >>> 10);
+        w[j] = (w[j - 16] + s0 + w[j - 7] + s1) | 0;
+      }
+      var a = H[0], c1 = H[1], c2 = H[2], d = H[3], e = H[4], f = H[5], g = H[6], h = H[7];
+      for (j = 0; j < 64; j++) {
+        var t1 = (h + (rr(e, 6) ^ rr(e, 11) ^ rr(e, 25)) + ((e & f) ^ (~e & g)) + K[j] + w[j]) | 0;
+        var t2 = ((rr(a, 2) ^ rr(a, 13) ^ rr(a, 22)) + ((a & c1) ^ (a & c2) ^ (c1 & c2))) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0; d = c2; c2 = c1; c1 = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + c1) | 0; H[2] = (H[2] + c2) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map(function (x) { return ('00000000' + (x >>> 0).toString(16)).slice(-8); }).join('');
+  }
+
+  // Layar tetap menyala selama mengerjakan: layar HP yang mati sendiri tidak terhitung keluar halaman
+  var kunciMenyala = null;
+  function jagaLayar() {
+    if (!S || S.status !== 'mengerjakan' || document.visibilityState !== 'visible' || !navigator.wakeLock || kunciMenyala) return;
+    navigator.wakeLock.request('screen').then(function (w) {
+      kunciMenyala = w;
+      w.addEventListener('release', function () { if (kunciMenyala === w) kunciMenyala = null; });
+    }, function () { /* tidak didukung atau ditolak browser */ });
+  }
+  function lepasLayar() { if (kunciMenyala) { try { kunciMenyala.release(); } catch (e) { /* abaikan */ } kunciMenyala = null; } }
+
+  // =========================================================================
   // W-06 Ringkasan dan konfirmasi dua langkah (F-11)
   // =========================================================================
   function bukaRingkasan() {
@@ -921,6 +1042,7 @@
     clearTimeout(timerSinkron); clearTimeout(timerTick); clearTimeout(timerKetik);
     var aktif = document.activeElement;
     if (aktif && (aktif.id === 'in-esai' || aktif.id === 'in-isian')) ubah(S.urutan[S.idx], aktif.value);
+    sembunyikanKunci(); lepasLayar();
     S.status = 'terkunci';
     S.otomatis = !!otomatis;
     S.dikunci = otomatis ? Math.min(API.sekarang(), S.batas) : API.sekarang();
@@ -978,6 +1100,7 @@
 
   function selesai(d) {
     clearTimeout(timerSinkron); clearTimeout(timerTick); clearTimeout(timerKumpul);
+    sembunyikanKunci(); lepasLayar();
     var pk = S.paket ? [kunciPaket(), kunciGambar()] : [];
     S.status = 'selesai';
     S.kode = d.kode_bukti || S.kode || '';
@@ -1007,6 +1130,7 @@
 
   function blokir(kode, pesan) {
     clearTimeout(timerSinkron); clearTimeout(timerTick); clearTimeout(timerKumpul);
+    sembunyikanKunci(); lepasLayar();
     if (kode === 'PINDAH') {
       // Perangkat lain sudah mengambil alih: soal tidak boleh tertinggal di perangkat ini
       if (S && S.paket) { IDB.del(kunciPaket()); IDB.del(kunciGambar()); }
@@ -1089,9 +1213,12 @@
       hapusState(); S = null; keLogin();
     });
 
+    $('form-kunci').addEventListener('submit', bukaKunciPin);
+    $('kl-pin').addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 6); if (!$('kl-buka').disabled) $('kl-galat').hidden = true; });
+
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') { ['modal-gambar', 'modal-konfirmasi', 'modal-ringkasan', 'modal-token'].forEach(function (m) { if (!$(m).hidden) tutupModal(m); }); if ($('u-panel').classList.contains('terbuka')) history.back(); return; }
-      if (!S || S.status !== 'mengerjakan' || $('layar-ujian').hidden) return;
+      if (!S || S.status !== 'mengerjakan' || $('layar-ujian').hidden || !$('kunci-layar').hidden) return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || !$('modal-ringkasan').hidden || !$('modal-konfirmasi').hidden) return;
       if (e.key === 'ArrowRight' && S.idx < S.urutan.length - 1) render(S.idx + 1);
       if (e.key === 'ArrowLeft' && S.idx > 0) render(S.idx - 1);
@@ -1116,7 +1243,12 @@
       if (document.visibilityState === 'hidden') { S.keluar++; S.seq++; S.keluarBaru = true; S.keluarT = Date.now(); simpan(); }
       else {
         tick();
-        if (S.keluarBaru) { S.keluarBaru = false; simpan(); toast('Anda meninggalkan halaman ujian. Kejadian ini dicatat dan terlihat oleh pengawas.', 'warn', 6000); }
+        jagaLayar();
+        if (S.keluarBaru) {
+          S.keluarBaru = false; simpan();
+          if (perluKunci()) tampilKunci();
+          else toast('Anda meninggalkan halaman ujian. Kejadian ini dicatat dan terlihat oleh pengawas.', 'warn', 6000);
+        }
         if (S.sinkronBerikut && Date.now() > S.sinkronBerikut + 5000) jadwalSinkron(1000 + Math.random() * 4000);
       }
     });

@@ -179,6 +179,22 @@
     </aside>
   </div>
   <div class="u-tirai" id="u-tirai" hidden></div>
+  <!-- v1.2.3: kunci layar setelah batas keluar halaman; dibuka dengan PIN pengawas -->
+  <div class="kunci-layar" id="kunci-layar" hidden role="alertdialog" aria-modal="true" aria-labelledby="kl-judul" aria-describedby="kl-teks">
+    <section class="kumpul-kartu card kunci-kartu">
+      <div class="kumpul-ikon bahaya"><svg class="ic ic-lg"><use href="#i-lock"/></svg></div>
+      <h1 id="kl-judul">Ujian dihentikan sementara</h1>
+      <p class="muted" id="kl-teks">Anda sudah meninggalkan halaman ujian. Panggil pengawas untuk membuka layar ini.</p>
+      <p class="kunci-sisa"><svg class="ic ic-sm"><use href="#i-clock"/></svg>Waktu tetap berjalan · sisa <b class="mono" id="kl-sisa">--:--</b></p>
+      <form id="form-kunci" class="kunci-form" autocomplete="off" novalidate>
+        <label class="label" for="kl-pin">PIN pengawas</label>
+        <input class="input mono kunci-pin" id="kl-pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="••••••" aria-describedby="kl-galat">
+        <p class="kunci-galat" id="kl-galat" role="alert" hidden></p>
+        <button type="submit" class="btn btn-primary btn-block btn-lg" id="kl-buka"><svg class="ic ic-sm"><use href="#i-key"/></svg>Buka</button>
+      </form>
+      <p class="muted kunci-catatan">Jawaban Anda tetap tersimpan di perangkat ini.</p>
+    </section>
+  </div>
 </div>
 
 <!-- ======================= W-07 PENGUMPULAN & KODE BUKTI ======================= -->
