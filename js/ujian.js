@@ -15,6 +15,8 @@
   var LABEL = { PG: 'Pilihan Ganda', PGK: 'PG Kompleks', BS: 'Benar-Salah', JODOH: 'Menjodohkan', ISIAN: 'Isian Singkat', ESAI: 'Uraian' };
   var S = null;          // keadaan ujian (tersimpan di localStorage)
   var PAKET = null;      // paket soal (IndexedDB)
+  var PAKET_AWAL = null; // teks paket yang ikut dalam jawaban mulaiUjian (v1.2.4)
+  var KUNCI_PK_ADA = 'cbt_pk_ada';
   var SOAL = {};         // id → soal
   var GAMBAR = {};       // id gambar → data URI
   var INFO = null;       // identitas sekolah
@@ -271,7 +273,8 @@
     btn.disabled = true; btn.innerHTML = '<span class="putar"></span>Memeriksa…';
     var dev = idPerangkat(), percobaan = 0;
     (function coba() {
-      API.panggil('mulaiUjian', { tk: tk, dev: dev }, AKUN.ts, { timeout: 30000 }).then(function (r) {
+      // pk: minta teks paket ikut dalam jawaban (hemat satu panggilan); ada: paket yang sudah tersimpan di perangkat ini
+      API.panggil('mulaiUjian', { tk: tk, dev: dev, pk: 1, ada: paketAda() }, AKUN.ts, { timeout: 45000 }).then(function (r) {
         if (!r.ok && r.kode === 'SIBUK' && percobaan < 4) {
           percobaan++;
           btn.innerHTML = '<span class="putar"></span>Server sibuk, mencoba lagi…';
@@ -292,6 +295,7 @@
           simpan(); tampilSelesai(); return;
         }
         buatState(d, dev);
+        PAKET_AWAL = d.paket_teks && d.paket_teks.soal ? d.paket_teks : null;
         simpan();
         tampilKonfirmasi();
       });
@@ -385,14 +389,29 @@
   function kunciPaket() { return 'pk_' + S.paket.id + '_' + S.paket.versi; }
   function kunciGambar() { return 'gb_' + S.paket.id + '_' + S.paket.versi; }
 
+  /** Daftar "id_versi" paket yang tersimpan di IndexedDB perangkat ini (dikirim ke server agar tidak diunduh ulang). */
+  function paketAda() {
+    try { var a = JSON.parse(localStorage.getItem(KUNCI_PK_ADA) || '[]'); return Array.isArray(a) ? a.slice(-10) : []; } catch (e) { return []; }
+  }
+  function catatPaketAda() {
+    var k = S.paket.id + '_' + S.paket.versi;
+    try { var a = paketAda().filter(function (x) { return x !== k; }); a.push(k); localStorage.setItem(KUNCI_PK_ADA, JSON.stringify(a.slice(-10))); } catch (e) { /* abaikan */ }
+  }
+
   function muatPaket(onGambar) {
-    return IDB.get(kunciPaket()).then(function (pk) {
-      if (pk && pk.soal) return pk;
+    var awal = PAKET_AWAL && S.paket && String(PAKET_AWAL.id) === String(S.paket.id) && String(PAKET_AWAL.versi) === String(S.paket.versi) ? PAKET_AWAL : null;
+    PAKET_AWAL = null;
+    return (awal ? Promise.resolve(awal) : IDB.get(kunciPaket())).then(function (pk) {
+      if (pk && pk.soal) {
+        if (awal) IDB.put(kunciPaket(), pk);
+        catatPaketAda();
+        return pk;
+      }
       return new Promise(function (ok, gagal) {
         var n = 0;
         (function coba() {
           API.panggil('ambilPaket', { bagian: 'teks' }, S.tiket, { timeout: 45000 }).then(function (r) {
-            if (r.ok) { IDB.put(kunciPaket(), r.data); ok(r.data); return; }
+            if (r.ok) { IDB.put(kunciPaket(), r.data); catatPaketAda(); ok(r.data); return; }
             if (r.kode === 'TIKET' || r.kode === 'PINDAH') { blokir(r.kode, r.pesan); gagal(r); return; }
             n++;
             if ($('layar-konfirmasi').hidden === false) setCek('paket', 'warn', 'Mencoba lagi…', r.pesan);

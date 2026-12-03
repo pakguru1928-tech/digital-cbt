@@ -23,7 +23,7 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.3';
+  var VERSI_TAMPILAN = '1.2.4';
   // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
   (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
@@ -52,18 +52,43 @@
   // agar tidak tertinggal di komputer bersama bila guru lupa keluar.
   var HANYA_MEMORI = { dataSekolah: 1, bankSoal: 1 };
   var BACA_LAIN = /^(muatBanyak|bootstrap|statusRuang|ringkasanHariIni|rekapNilai|detailJawaban|ambilSoal|ambilGambar|dokumen|ambilJawabanEsai|bacaArsip|alatAdmin|usulPeserta|arsipkan|imporVersiLama|ping)$/;
+  // v1.2.4: data HANYA_MEMORI juga disimpan di sessionStorage tab ini, sehingga muat ulang (F5) tidak menunggu server.
+  // sessionStorage hilang saat tab/browser ditutup dan dihapus saat keluar, jadi tidak tertinggal di komputer bersama.
   var _inflight = {}, _cepat = {};
   function kunciCepat(aksi, data) { return 'cbt_c_' + (P.pengguna ? P.pengguna.id : '') + '_' + P.peran + '_' + aksi + '_' + JSON.stringify(data || {}); }
   function ambilCepat(k) {
     if (_cepat[k]) return _cepat[k];
-    try { var v = JSON.parse(localStorage.getItem(k) || 'null'); if (v) _cepat[k] = v; return v; } catch (e) { return null; }
+    try {
+      var v = JSON.parse(localStorage.getItem(k) || sessionStorage.getItem(k) || 'null');
+      if (v) _cepat[k] = v;
+      return v;
+    } catch (e) { return null; }
   }
   function simpanCepat(k, r, aksi) {
     r._t = Date.now();
     _cepat[k] = r;
-    if (HANYA_MEMORI[aksi]) return;
-    try { var t = JSON.stringify(r); if (t.length < 1500000) localStorage.setItem(k, t); } catch (e) { /* penuh: cukup di memori */ }
+    try {
+      var t = JSON.stringify(r);
+      if (t.length < 1500000) (HANYA_MEMORI[aksi] ? sessionStorage : localStorage).setItem(k, t);
+    } catch (e) { /* penuh: cukup di memori */ }
   }
+  // Setelah aksi tulis, hanya daftar yang PASTI berubah yang dibuang (halaman itu menunggu data baru). Daftar lain tetap
+  // tampil seketika dari simpanan dan ditandai basi: diperbarui diam-diam di latar, lalu halaman diperbarui otomatis
+  // bila isinya berubah. Aksi yang tidak tercantum di sini membuang semua simpanan (perilaku lama, paling aman).
+  var DAMPAK = {
+    gantiPassword: [], unggahGambar: [], cadangkan: [],
+    simpanSoal: ['bankSoal'], statusSoal: ['bankSoal'], hapusSoal: ['bankSoal'], duplikatSoal: ['bankSoal'],
+    simpanPaket: ['daftarPaket'], kunciPaket: ['daftarPaket'], duplikatPaket: ['daftarPaket'], hapusPaket: ['daftarPaket'],
+    imporPeserta: ['dataSekolah'], simpanPeserta: ['dataSekolah'], resetSandiPeserta: ['dataSekolah'], bukaKunci: ['dataSekolah'],
+    imporGuru: ['dataSekolah'], simpanPengguna: ['dataSekolah'], resetSandiStaf: ['dataSekolah'], statusPengguna: ['dataSekolah'], hapusPengguna: ['dataSekolah'],
+    tandaiKartu: ['dataSekolah', 'pengaturan'], simpanPengaturan: ['pengaturan'],
+    simpanUjian: ['daftarUjian', 'daftarPaket'], hapusUjian: ['daftarUjian', 'daftarPaket'], perpanjangSanggah: ['daftarUjian', 'daftarArsip'],
+    tindakanPengawas: ['daftarUjian'], tutupSesi: ['daftarUjian'], simpanBeritaAcara: ['daftarUjian'], cekKesiapan: ['daftarUjian'],
+    koreksi: ['daftarUjian', 'rekapSekolah'], koreksiUlang: ['rekapSekolah'], verifikasi: ['daftarUjian', 'rekapSekolah'],
+    publikasi: ['daftarUjian', 'rekapSekolah', 'daftarArsip'], simpanNilaiEsai: ['rekapSekolah']
+  };
+  var KUNCI_BASI = 'cbt_c_basi';
+  function basiSejak() { try { return Number(localStorage.getItem(KUNCI_BASI) || 0); } catch (e) { return 0; } }
 
   // Pramuat: daftar untuk semua menu peran ini diambil dalam SATU panggilan setelah masuk dan setelah
   // setiap perubahan data, sehingga membuka menu tidak perlu menunggu server.
@@ -72,29 +97,64 @@
     guru: ['bankSoal', 'daftarPaket', 'daftarUjian', 'rekapSekolah'],
     kepsek: ['daftarUjian', 'rekapSekolah']
   };
+  // v1.2.4: hanya daftar yang ringan di server (tidak memindai riwayat ujian, nilai, dan peserta sesi yang terus
+  // bertambah) yang ikut dalam jawaban login, agar login tidak makin lambat saat data sekolah membesar.
+  // Daftar lain diambil di latar tepat setelah panel terbuka, dan halaman yang dibuka lebih dulu menumpang panggilan itu.
+  var PRAMUAT_MASUK = { admin: ['dataSekolah', 'pengaturan'], guru: ['bankSoal', 'daftarPaket'], kepsek: [] };
   var _pramuatTimer = null, _pramuatJalan = false;
+  function adaCepat(a) { return !!ambilCepat(kunciCepat(a, {})); }
   function pramuat() {
     if (!P.token || !P.peran || _pramuatJalan) return;
-    var daftar = (PRAMUAT[P.peran] || []).filter(function (a) { return !_cepat[kunciCepat(a, {})]; });
+    var daftar = (PRAMUAT[P.peran] || []).filter(function (a) { return !adaCepat(a) && !_inflight[a + '|{}']; });
     if (!daftar.length) return;
     _pramuatJalan = true;
-    var token = P.token;
-    API.panggil('muatBanyak', { panggilan: daftar.map(function (a) { return { a: a, d: {} }; }) }, token, { timeout: 60000 }).then(function (r) {
+    var token = P.token, pengguna = P.pengguna && P.pengguna.id, peran = P.peran;
+    var p = API.panggil('muatBanyak', { panggilan: daftar.map(function (a) { return { a: a, d: {} }; }) }, token, { timeout: 60000 }).then(function (r) {
       _pramuatJalan = false;
       if (r.tk) { P.token = r.tk; simpanSesi(); }
-      if (!r.ok || P.token !== (r.tk || token)) return;
-      (r.data.hasil || []).forEach(function (h) {
-        if (h.ok && !_cepat[kunciCepat(h.a, h.d)]) simpanCepat(kunciCepat(h.a, h.d), { ok: true, data: h.data, ms: r.ms }, h.a);
+      statusServer(r);
+      if (!r.ok && r.kode === 'SESI_STAF') keluarLokal('Sesi berakhir karena lama tidak aktif. Silakan masuk lagi.');
+      var sah = r.ok && P.pengguna && P.pengguna.id === pengguna && P.peran === peran;
+      var hasil = sah ? (r.data.hasil || []) : [];
+      hasil.forEach(function (h) { if (h.ok && !_cepat[kunciCepat(h.a, h.d)]) simpanCepat(kunciCepat(h.a, h.d), { ok: true, data: h.data, ms: r.ms }, h.a); });
+      return { r: r, hasil: hasil };
+    });
+    tumpangkan(daftar, p);
+  }
+  /**
+   * v1.2.4: halaman yang dibuka selagi daftar menu masih diambil di latar (pramuat/boot) menumpang panggilan itu,
+   * bukan mengirim panggilan kembar. p resolve ke { r, hasil: [{a, ok, data, kode, pesan}] } setelah simpanan terisi.
+   */
+  function tumpangkan(daftar, p) {
+    daftar.forEach(function (a) {
+      var k = a + '|{}';
+      var q = p.then(function (x) {
+        if (_inflight[k] === q) delete _inflight[k];
+        var h = (x.hasil || []).filter(function (y) { return y.a === a; })[0];
+        if (h && h.ok) return ambilCepat(kunciCepat(a, {})) || { ok: true, data: h.data };
+        if (h) return { ok: false, kode: h.kode, pesan: h.pesan };
+        return x.r && !x.r.ok ? x.r : { ok: false, kode: 'GALAT', pesan: 'Gagal memuat data.' };
       });
+      _inflight[k] = q;
     });
   }
   function jadwalPramuat(jeda) {
     clearTimeout(_pramuatTimer);
-    _pramuatTimer = setTimeout(pramuat, jeda || 2500);
+    _pramuatTimer = setTimeout(pramuat, jeda || 1200);
   }
-  function buangCepat() {
-    _cepat = {};
-    try { Object.keys(localStorage).forEach(function (k) { if (k.indexOf('cbt_c_') === 0) localStorage.removeItem(k); }); } catch (e) { /* abaikan */ }
+  function buangCepat(aksi) {
+    var dampak = aksi && Object.prototype.hasOwnProperty.call(DAMPAK, aksi) ? DAMPAK[aksi] : null;
+    var cocok = function (k) {
+      if (k.indexOf('cbt_c_') !== 0 || k === KUNCI_BASI) return false;
+      if (!dampak) return true;
+      return dampak.some(function (a) { return k.indexOf('_' + a + '_') > -1; });
+    };
+    Object.keys(_cepat).forEach(function (k) { if (cocok(k)) delete _cepat[k]; });
+    [localStorage, sessionStorage].forEach(function (st) {
+      try { Object.keys(st).forEach(function (k) { if (cocok(k)) st.removeItem(k); }); } catch (e) { /* abaikan */ }
+    });
+    // Daftar yang tidak dibuang dianggap basi: tetap tampil seketika, tetapi selalu diperbarui di latar pada kunjungan berikutnya
+    if (dampak) { try { localStorage.setItem(KUNCI_BASI, String(Date.now())); } catch (e) { /* abaikan */ } }
   }
 
   function panggil(aksi, data, opsi) {
@@ -105,14 +165,22 @@
     var k = aksi + '|' + JSON.stringify(data || {});
     if (/^(bootstrap|statusRuang|ringkasanHariIni)$/.test(aksi) && _inflight[k]) return _inflight[k]; // permintaan kembar menumpang
     var kc = cepat ? kunciCepat(aksi, data) : '', ada = cepat ? ambilCepat(kc) : null, hal = location.hash;
-    if (ada && ada._t && Date.now() - ada._t < 120000) return Promise.resolve(ada);  // baru diambil (<2 menit): tanpa ke server
-    var p = (_inflight[k] && cepat) ? _inflight[k] : API.panggil(aksi, data, P.token, opsi).then(function (r) {
+    if (ada && ada._t && Date.now() - ada._t < 120000 && ada._t > basiSejak()) return Promise.resolve(ada);  // baru diambil (<2 menit) dan belum basi: tanpa ke server
+    if (cepat && _inflight[k]) {
+      // Sedang diambil (oleh halaman lain, pramuat, atau boot): menumpang. Bila sudah ada simpanan, tampilkan dulu
+      // lalu segarkan halaman otomatis begitu data baru tiba dan isinya berbeda.
+      var bersama = _inflight[k];
+      if (!ada) return bersama;
+      bersama.then(function (r) { if (r && r.ok && JSON.stringify(ada.data) !== JSON.stringify(r.data) && location.hash === hal) dataBaruTersedia(); });
+      return Promise.resolve(ada);
+    }
+    var p = API.panggil(aksi, data, P.token, opsi).then(function (r) {
       delete _inflight[k];
       if (r.tk) { P.token = r.tk; simpanSesi(); }
       statusServer(r);
       if (!r.ok && r.kode === 'SESI_STAF') keluarLokal('Sesi berakhir karena lama tidak aktif. Silakan masuk lagi.');
       if (!r.ok && r.kode === 'HARUS_GANTI') tampilGanti();
-      if (r.ok && !baca) { buangCepat(); jadwalPramuat(); }      // ada perubahan: simpanan kedaluwarsa, pramuat ulang di latar
+      if (r.ok && !baca) { buangCepat(aksi); jadwalPramuat(); } // ada perubahan: simpanan yang terdampak dibuang, pramuat ulang di latar
       if (r.ok && cepat) {
         var lama = ambilCepat(kc);
         simpanCepat(kc, r, aksi);
@@ -231,6 +299,27 @@
     $('bantuan-siswa').hidden = m !== 'siswa'; $('bantuan-staf').hidden = m === 'siswa';
     try { localStorage.setItem(KUNCI_MODE, m); } catch (e) { /* abaikan */ }
     galat('masuk-galat', '');
+    if (m === 'staf') hangatkan();
+  }
+
+  // v1.2.4: selagi guru/admin mengetik username & password, modul panel diunduh ke perangkat (tanpa dijalankan)
+  // dan server dibangunkan dengan satu ping ringan, sehingga panel langsung terbuka setelah tombol Masuk ditekan.
+  // Hanya untuk mode staf: HP siswa tidak mengunduh modul panel dan tidak menambah beban server saat login serentak.
+  var MODUL_PANEL = ['./js/m-soal.js', './js/m-admin.js', './js/m-nilai.js'], _hangat = false;
+  function hangatkan() {
+    if (_hangat || location.protocol === 'file:') return;
+    _hangat = true;
+    MODUL_PANEL.forEach(function (f) {
+      var url = new URL(f, location.href).href;
+      var ada = window.caches && caches.match ? caches.match(url) : Promise.resolve(null);
+      ada.then(function (hit) { if (!hit) return fetch(url, { credentials: 'same-origin' }); }).catch(function () { /* abaikan */ });
+    });
+    try {
+      var t = Number(localStorage.getItem('cbt_hangat') || 0);
+      if (Date.now() - t < 4 * 60e3 || !API.siap()) return;
+      localStorage.setItem('cbt_hangat', String(Date.now()));
+    } catch (e) { return; }
+    API.panggil('ping', {}, '', { timeout: 15000 });
   }
 
   function tampilLogin(pesan, mode) {
@@ -255,7 +344,8 @@
     btn.disabled = true; btn.innerHTML = '<span class="putar"></span>Memeriksa…';
     var percobaan = 0;
     (function coba() {
-      API.panggil(siswa ? 'masukAkunSiswa' : 'masukStaf', siswa ? { u: u, p: p } : { u: u, p: p, boot: { pramuat: PRAMUAT } }, '', { timeout: 45000 }).then(function (r) {
+      // v1.2.4: jawaban login berisi data beranda + daftar ringan (PRAMUAT_MASUK); daftar lain menyusul di latar
+      API.panggil(siswa ? 'masukAkunSiswa' : 'masukStaf', siswa ? { u: u, p: p } : { u: u, p: p, boot: { pramuat: PRAMUAT_MASUK } }, '', { timeout: 45000 }).then(function (r) {
         if (!r.ok && r.kode === 'SIBUK' && percobaan < 4) { percobaan++; btn.innerHTML = '<span class="putar"></span>Server sibuk, mencoba lagi…'; setTimeout(coba, API.jedaUlang(percobaan)); return; }
         btn.disabled = false; btn.innerHTML = label;
         if (!r.ok) { galat('masuk-galat', pesanJaringan(r)); return; }
@@ -328,9 +418,11 @@
   function keluarLokal(pesan) {
     berhentiPoll();
     P = { token: '', pengguna: null, peran: '', boot: null, sandiLama: '', timer: null, interaksi: Date.now(), pantau: null, ringkasan: null };
+    _cepat = {}; _data = {}; _inflight = {}; _pantauTerakhir = {};
     try {
       localStorage.removeItem(KUNCI);
       Object.keys(localStorage).forEach(function (k) { if (/^cbt_(boot|c|d)_/.test(k)) localStorage.removeItem(k); });
+      Object.keys(sessionStorage).forEach(function (k) { if (/^cbt_c_/.test(k)) sessionStorage.removeItem(k); });
     } catch (e) { /* abaikan */ }
     history.replaceState(null, '', location.pathname);
     tampilLogin(pesan, 'staf');
@@ -360,7 +452,7 @@
     var peran = P.pengguna.peran || [];
     $('ganti-peran').hidden = peran.length < 2;
     $('pilih-peran').innerHTML = peran.map(function (x) { return '<option value="' + x + '"' + (x === P.peran ? ' selected' : '') + '>' + LABEL_PERAN[x] + '</option>'; }).join('');
-    if (bootSegar) pakaiBoot(bootSegar, ms);
+    if (bootSegar) { pakaiBoot(bootSegar, ms); pramuat(); }   // daftar menu diambil di latar segera setelah beranda tampil
     else { try { P.boot = JSON.parse(localStorage.getItem(kunciBoot()) || 'null'); } catch (e) { P.boot = null; } }
     bangunMenu();
     $('konten').innerHTML = '<div class="kartu-blok" style="padding:24px"><div class="kerangka-muat"></div></div>';
@@ -374,21 +466,30 @@
   var _modul = null, _modulSiap = false;
   function muatModul() {
     if (!_modul) {
-      _modul = Promise.all(['./js/m-soal.js', './js/m-admin.js', './js/m-nilai.js'].map(function (f) { return API.muatSkrip(f); }))
+      _modul = Promise.all(MODUL_PANEL.map(function (f) { return API.muatSkrip(f); }))
         .then(function () { _modulSiap = true; }, function (e) { _modul = null; throw e; });
     }
     return _modul;
   }
 
   function segarkanBoot() {
-    // Daftar menu yang belum ada di perangkat ikut diminta dalam panggilan boot yang sama (satu eksekusi server)
-    var minta = (PRAMUAT[P.peran] || []).filter(function (a) { return !_cepat[kunciCepat(a, {})]; });
-    if (minta.length) _pramuatJalan = true;
-    return panggil('bootstrap', { peran: P.peran, pramuat: minta }).then(function (r) {
-      _pramuatJalan = false;
+    // Data beranda sudah ada di perangkat (muat ulang): daftar menu yang belum ada atau sudah basi ikut diminta dalam
+    // panggilan boot yang sama (satu eksekusi server, di latar). Belum ada (perangkat baru, sesudah ganti password):
+    // beranda + daftar ringan diminta dulu agar cepat tampil, daftar lain menyusul lewat pramuat bersamaan (v1.2.4).
+    var pertama = !P.boot, bs = basiSejak();
+    var minta = ((pertama ? PRAMUAT_MASUK : PRAMUAT)[P.peran] || []).filter(function (a) {
+      if (_inflight[a + '|{}']) return false;
+      var x = ambilCepat(kunciCepat(a, {}));
+      return !x || !x._t || Date.now() - x._t > 120000 || x._t <= bs;
+    });
+    var pb = panggil('bootstrap', { peran: P.peran, pramuat: minta });
+    if (minta.length) tumpangkan(minta, pb.then(function (r) { return { r: r, hasil: (r.ok && r.data.pramuat) || r._pramuat || [] }; }));
+    if (pertama) pramuat();
+    return pb.then(function (r) {
       if (!r.ok) { if (r.kode !== 'SESI_STAF' && r.kode !== 'HARUS_GANTI') toast(r.pesan || 'Gagal memuat data.', 'danger'); return; }
       if (r.data.pramuat) {
-        r.data.pramuat.forEach(function (h) { if (h.ok && !_cepat[kunciCepat(h.a, h.d)]) simpanCepat(kunciCepat(h.a, h.d), { ok: true, data: h.data, ms: r.ms }, h.a); });
+        r.data.pramuat.forEach(function (h) { if (h.ok) simpanCepat(kunciCepat(h.a, h.d), { ok: true, data: h.data, ms: r.ms }, h.a); });
+        r._pramuat = r.data.pramuat;
         delete r.data.pramuat;
       }
       var lama = JSON.stringify(P.boot), pertama = !P.boot;
@@ -655,10 +756,15 @@
     var cariT = null;
     $('p-cari').addEventListener('input', function () { var v = this.value; clearTimeout(cariT); cariT = setTimeout(function () { P.pantau.cari = v.trim().toLowerCase(); renderMatriks(); }, 300); });
     $('p-tirai').onclick = tutupDetail;
+    // v1.2.4: kembali ke sesi yang sama (mis. setelah membuka menu lain) langsung menampilkan keadaan terakhir,
+    // ditandai jamnya, sementara data terbaru diambil. Hanya di memori: berisi token dan PIN pengawas.
+    var lama = _pantauTerakhir[id];
+    if (lama && Date.now() - lama.diterima < 10 * 60e3) { P.pantau.data = lama.data; P.pantau.diterima = lama.diterima; P.pantau.lama = true; renderPantau(); }
     muatStatus();
     mulaiPoll(muatStatus);
   }
 
+  var _pantauTerakhir = {};
   function muatStatus() {
     if (!P.pantau) return;
     var id = P.pantau.id;
@@ -669,7 +775,8 @@
         else toast(r.pesan || 'Gagal memperbarui data.', 'warn');
         return;
       }
-      P.pantau.data = r.data; P.pantau.diterima = Date.now();
+      P.pantau.data = r.data; P.pantau.diterima = Date.now(); P.pantau.lama = false;
+      _pantauTerakhir[id] = { data: r.data, diterima: P.pantau.diterima };
       renderPantau();
     });
   }
@@ -677,7 +784,8 @@
   function renderPantau() {
     var d = P.pantau.data, s = d.sesi;
     $('p-info').innerHTML = '<h2>' + esc(s.ruang) + ' <span class="muted" style="font-weight:500;font-size:15px">' + jam(s.mulai) + '–' + jam(s.selesai) + ' · ' + esc(s.mapel) + ' · ' + esc(s.nama_ujian) + '</span> ' +
-      pillSesi(s.status, !!s.token) + '</h2><span class="segar">' + ikon('refresh', 'ic-sm') + 'Diperbarui ' + jamDetik(Date.now()) + ' · otomatis tiap 30 detik</span>';
+      pillSesi(s.status, !!s.token) + '</h2><span class="segar">' + (P.pantau.lama ? '<span class="putar"></span>Data pukul ' + jamDetik(P.pantau.diterima) + ' · memperbarui…' :
+      ikon('refresh', 'ic-sm') + 'Diperbarui ' + jamDetik(P.pantau.diterima || Date.now()) + ' · otomatis tiap 30 detik') + '</span>';
     renderToken(); renderRekap(); renderMatriks(); renderDetail(); renderBawah();
   }
 

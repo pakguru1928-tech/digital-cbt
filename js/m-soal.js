@@ -1302,21 +1302,34 @@
           ' · ' + esc(p.nama_penyusun.join(', ')) + (kunci ? ' · dikunci ' + PN.tanggal(p.dikunci_pada) : '') + (p.dipakai.length ? ' · dipakai: ' + esc(p.dipakai.join(', ')) : '') + '</p></div>' +
           '<div class="baris-aksi"><a class="btn btn-secondary btn-sm" href="#/paket/' + encodeURIComponent(p.id) + '">' + (kunci ? ikon('eye', 'ic-sm') + 'Lihat' : ikon('edit', 'ic-sm') + 'Ubah') + '</a>' +
           '<button class="tombol-ikon" data-dup="' + esc(p.id) + '" title="Duplikat" aria-label="Duplikat">' + ikon('dup', 'ic-sm') + '</button>' +
-          (!kunci && !p.dipakai.length ? '<button class="tombol-ikon bahaya" data-hapus="' + esc(p.id) + '" title="Hapus" aria-label="Hapus">' + ikon('trash', 'ic-sm') + '</button>' : '') + '</div></div>';
+          // v1.2.4: paket terkunci juga bisa dihapus selama belum dipakai jadwal (nilai siswa bergantung pada snapshot paket yang dipakai)
+          (!p.dipakai.length ? '<button class="tombol-ikon bahaya" data-hapus="' + esc(p.id) + '" title="Hapus" aria-label="Hapus">' + ikon('trash', 'ic-sm') + '</button>' :
+            '<button class="tombol-ikon" disabled title="Tidak bisa dihapus: dipakai di jadwal" aria-label="Tidak bisa dihapus: dipakai di jadwal">' + ikon('trash', 'ic-sm') + '</button>') + '</div></div>';
       }).join('') + '</div>';
       el.onclick = function (e) {
         var b = e.target.closest('[data-dup],[data-hapus]'); if (!b) return;
         var dup = b.hasAttribute('data-dup'), id = b.getAttribute(dup ? 'data-dup' : 'data-hapus');
-        (dup ? Promise.resolve(true) : PN.konfirmasi('Hapus paket draf?', '<p>Soal di bank soal tidak ikut terhapus.</p>', 'Hapus', true)).then(function (ya) {
-          if (!ya) return;
-          PN.panggil(dup ? 'duplikatPaket' : 'hapusPaket', { id: id }).then(function (r) {
-            if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
-            PN.toast(dup ? 'Paket diduplikat sebagai draf.' : 'Paket dihapus.', 'ok');
-            PN.lupakan('paket');
-            if (dup) location.hash = '#/paket/' + encodeURIComponent(r.data.id); else halamanPaket([]);
-          });
-        });
+        if (dup) { jalankanPaket('duplikatPaket', id); return; }
+        var p = d.paket.filter(function (x) { return x.id === id; })[0];
+        konfirmasiHapusPaket(p).then(function (ya) { if (ya) jalankanPaket('hapusPaket', id); });
       };
+    });
+  }
+
+  function konfirmasiHapusPaket(p) {
+    if (!p || p.status !== 'Dikunci') return PN.konfirmasi('Hapus paket draf?', '<p>Soal di bank soal tidak ikut terhapus.</p>', 'Hapus', true);
+    return PN.konfirmasi('Hapus paket terkunci?', '<p>Paket <b>' + esc(p.nama) + '</b> belum dipakai di jadwal mana pun, jadi aman dihapus. ' +
+      'Snapshot soal paket ini ikut dihapus dan <b>tidak bisa dikembalikan</b>.</p><p>Soal di bank soal tidak ikut terhapus. Bila hanya ingin memperbaiki, ' +
+      'lebih baik duplikat paket lalu kunci salinannya.</p>', 'Hapus paket', true);
+  }
+  function jalankanPaket(aksi, id) {
+    var dup = aksi === 'duplikatPaket';
+    PN.panggil(aksi, { id: id }).then(function (r) {
+      if (!r.ok) { PN.toast(r.pesan, 'danger', 8000); return; }
+      PN.toast(dup ? 'Paket diduplikat sebagai draf.' : 'Paket dihapus.', 'ok');
+      PN.lupakan('paket'); S.paket = null;
+      if (dup) location.hash = '#/paket/' + encodeURIComponent(r.data.id);
+      else if (location.hash === '#/paket') halamanPaket([]); else location.hash = '#/paket';
     });
   }
 
@@ -1352,7 +1365,8 @@
         '<div id="pe-ukuran"></div>' +
         '<div class="bilah-simpan"><span class="teks" id="pe-status"></span>' +
         '<button class="btn btn-secondary" id="pe-lihat">' + ikon('eye', 'ic-sm') + 'Pratinjau sebagai siswa</button>' +
-        (kunci ? '<button class="btn btn-primary" id="pe-dup">' + ikon('dup', 'ic-sm') + 'Duplikat untuk mengubah</button>' :
+        (kunci ? (M.dipakai && M.dipakai.length ? '' : '<button class="btn btn-danger-outline" id="pe-hapus">' + ikon('trash', 'ic-sm') + 'Hapus paket</button>') +
+          '<button class="btn btn-primary" id="pe-dup">' + ikon('dup', 'ic-sm') + 'Duplikat untuk mengubah</button>' :
           '<button class="btn btn-secondary" id="pe-simpan">Simpan draf</button><button class="btn btn-primary" id="pe-kunci">' + ikon('lock', 'ic-sm') + 'Kunci paket</button>') + '</div>';
 
       function baca() {
@@ -1452,6 +1466,9 @@
       };
       if ($('pe-dup')) $('pe-dup').onclick = function () {
         PN.panggil('duplikatPaket', { id: M.id }).then(function (r) { if (!r.ok) { PN.toast(r.pesan, 'danger'); return; } PN.lupakan('paket'); S.paket = null; location.hash = '#/paket/' + encodeURIComponent(r.data.id); });
+      };
+      if ($('pe-hapus')) $('pe-hapus').onclick = function () {
+        konfirmasiHapusPaket(M).then(function (ya) { if (ya) jalankanPaket('hapusPaket', M.id); });
       };
     }).catch(function (e) { $('pe-isi').innerHTML = '<div class="alert alert-danger">' + esc(e.message) + '</div>'; });
   }

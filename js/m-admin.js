@@ -1454,8 +1454,12 @@
     }, function () { tombol.disabled = false; PN.toast('Gagal memuat pengolah Excel. Periksa koneksi.', 'danger'); });
   }
 
+  // v1.2.4: info cadangan & alat tampil seketika dari memori saat halaman dibuka lagi, lalu diperbarui (hanya di memori)
   function muatAlat() {
-    PN.panggil('alatAdmin', { aksi: 'info' }, { timeout: 60000 }).then(function (r) {
+    PN.muat('alat', 'alatAdmin', { aksi: 'info' }, function (d, c, g) { tampilAlat(d ? { ok: true, data: d } : (g || { ok: false, pesan: 'Gagal memuat.' })); }, { simpan: false });
+  }
+  function tampilAlat(r) {
+    (function () {
       if (!$('ar-cadangan')) return;
       if (!r.ok) { $('ar-cadangan').innerHTML = '<div class="kosong-isi"><p>' + esc(r.pesan) + '</p></div>'; $('ar-alat').innerHTML = ''; return; }
       var d = r.data;
@@ -1511,7 +1515,7 @@
           };
         });
       };
-    });
+    })();
   }
 
   PN.daftar('peserta', halamanPeserta);

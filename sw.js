@@ -7,7 +7,7 @@
  * - Pustaka di vendor/ (KaTeX, mammoth, pdf.js) tidak di-precache; disimpan saat pertama dipakai.
  * - Rilis baru (VERSI berubah) dipasang di latar; halaman memuat ulang sendiri bila aman (API.pasangPWA).
  */
-var VERSI = 'cbt-v1.2.3';
+var VERSI = 'cbt-v1.2.4';
 // Hanya berkas yang dibutuhkan semua perangkat. Modul panel staf (m-*.js, impor, xlsx) disimpan saat pertama dipakai,
 // sehingga HP siswa tidak mengunduh kode yang tidak dipakainya.
 var INTI = [
@@ -19,10 +19,28 @@ var INTI = [
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-180.png'
 ];
 
+// Modul panel staf. Disimpan saat rilis baru dipasang HANYA di perangkat yang sudah pernah memakainya (perangkat guru/admin),
+// sehingga login pertama setelah pembaruan tidak menunggu unduhan modul, sementara HP siswa tetap ringan (v1.2.4).
+var MODUL_STAF = ['./js/m-soal.js', './js/m-admin.js', './js/m-nilai.js'];
+
+function perangkatStaf() {
+  return caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) { return k !== VERSI && k.indexOf('cbt-') === 0; }).map(function (k) {
+      return caches.open(k).then(function (c) { return c.match(new URL('./js/m-admin.js', self.location.href).href, { ignoreSearch: true }); });
+    }));
+  }).then(function (hits) { return hits.some(Boolean); }).catch(function () { return false; });
+}
+
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(VERSI).then(function (c) {
     // cache: 'reload' melewati cache HTTP GitHub Pages (±10 menit) agar semua file berasal dari rilis yang sama
-    return c.addAll(INTI.map(function (u) { return new Request(u, { cache: 'reload' }); }));
+    return c.addAll(INTI.map(function (u) { return new Request(u, { cache: 'reload' }); })).then(function () {
+      return perangkatStaf().then(function (staf) {
+        if (!staf) return;
+        // Gagal mengunduh modul tidak menggagalkan pemasangan: modul tetap diunduh saat pertama dipakai
+        return c.addAll(MODUL_STAF.map(function (u) { return new Request(u, { cache: 'reload' }); })).catch(function () { /* abaikan */ });
+      });
+    });
   }).then(function () { return self.skipWaiting(); }));
 });
 
