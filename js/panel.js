@@ -23,7 +23,7 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.5';
+  var VERSI_TAMPILAN = '1.2.6';
   // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
   (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
@@ -1158,10 +1158,12 @@
     if (judulDok) document.title = judulDok;
     var gambar = w.querySelectorAll('img');
     var tunggu = Array.prototype.map.call(gambar, function (im) { return im.complete ? Promise.resolve() : new Promise(function (ok) { im.onload = im.onerror = ok; }); });
-    if (document.fonts && document.fonts.ready) tunggu.push(document.fonts.ready);
-    Promise.all(tunggu).then(function () {
-      pasHalaman(w);
-      setTimeout(function () { window.print(); document.title = lama; }, 60);
+    if (document.fonts && document.fonts.status === 'loading' && document.fonts.ready) tunggu.push(document.fonts.ready);
+    // v1.2.6: jendela cetak tidak pernah ditahan lebih dari 1,5 detik (gambar/huruf yang lambat tidak menggantung tombol cetak)
+    var batas = new Promise(function (ok) { setTimeout(ok, 1500); });
+    Promise.race([Promise.all(tunggu), batas]).then(function () {
+      try { pasHalaman(w); } catch (e) { /* cetak tetap jalan tanpa perapatan */ }
+      setTimeout(function () { window.print(); document.title = lama; }, 30);
     });
   }
 
@@ -1173,16 +1175,18 @@
    */
   var MM = 96 / 25.4, TINGGI_ISI_A4 = 297 - 14 - 14 - 4;   // margin @page 14 mm atas/bawah, cadangan 4 mm
   function pasHalaman(w) {
-    var hal = w.querySelectorAll('.halaman[data-satu]');
+    var hal = Array.prototype.slice.call(w.querySelectorAll('.halaman[data-satu]'));
     if (!hal.length) return;
+    // Semua tinggi dibaca dalam satu kali tata letak (v1.2.6: dulu tiap halaman memicu tata letak ulang seluruh dokumen)
+    hal.forEach(function (h) { h.style.zoom = ''; });
     w.classList.add('ukur-cetak');
-    Array.prototype.forEach.call(hal, function (h) {
-      h.style.zoom = '';
-      var tinggi = h.getBoundingClientRect().height / MM, min = Number(h.getAttribute('data-satu')) || 0.85;
-      if (tinggi > TINGGI_ISI_A4 && tinggi * min <= TINGGI_ISI_A4) h.style.zoom = (TINGGI_ISI_A4 / tinggi).toFixed(3);
-      h.setAttribute('data-tinggi', Math.round(tinggi));
-    });
+    var tinggi = hal.map(function (h) { return h.getBoundingClientRect().height / MM; });
     w.classList.remove('ukur-cetak');
+    hal.forEach(function (h, i) {
+      var t = tinggi[i], min = Number(h.getAttribute('data-satu')) || 0.85;
+      if (t > TINGGI_ISI_A4 && t * min <= TINGGI_ISI_A4) h.style.zoom = (TINGGI_ISI_A4 / t).toFixed(3);
+      h.setAttribute('data-tinggi', Math.round(t));
+    });
   }
 
   function tanggal(ms) { return ms ? new Date(ms).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'; }

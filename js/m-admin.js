@@ -1069,8 +1069,27 @@
   // =========================================================================
   // W-25 Cetak dokumen & W-29 Berita acara
   // =========================================================================
+  // v1.2.6: data dokumen (daftar hadir, berita acara kosong, jadwal pengawas) disiapkan di latar begitu pilihan dibuat,
+  // sehingga tombol Cetak langsung membuka jendela cetak. Disimpan 90 detik dan dibuang setiap kali halaman Cetak dibuka.
+  var _dok = {};
+  function ambilDok(param) {
+    var k = JSON.stringify(param), x = _dok[k];
+    if (x && Date.now() - x.t < 90000) return x.p;
+    var p = PN.panggil('dokumen', param).then(function (r) { if (!r || !r.ok) delete _dok[k]; return r; }, function (e) { delete _dok[k]; throw e; });
+    _dok[k] = { t: Date.now(), p: p };
+    return p;
+  }
+  /** Tombol menunjukkan sedang menyiapkan selama p berjalan (dan tidak bisa diklik dua kali). */
+  function tungguTombol(b, p) {
+    if (!b || b.disabled) return p;
+    var asli = b.innerHTML; b.disabled = true; b.innerHTML = '<span class="putar"></span>Menyiapkan dokumen…';
+    var pulih = function () { b.disabled = false; b.innerHTML = asli; };
+    return p.then(function (r) { pulih(); return r; }, function (e) { pulih(); throw e; });
+  }
+
   function halamanCetak(bagian) {
     var tab = bagian[0] || 'kartu';
+    _dok = {};
     PN.judul('Cetak Dokumen');
     var tabs = [['kartu', 'Kartu peserta'], ['hadir', 'Daftar hadir'], ['pengawas', 'Jadwal pengawas'], ['berita', 'Berita acara'], ['guru', 'Daftar guru']];
     PN.konten().innerHTML = '<nav class="tab-bar">' + tabs.map(function (t) { return '<a href="#/cetak/' + t[0] + '" class="' + (tab === t[0] ? 'aktif' : '') + '">' + t[1] + '</a>'; }).join('') + '</nav><section class="kartu-blok" style="padding:20px" id="ct-isi"><div class="kerangka-muat"></div></section>' +
@@ -1089,9 +1108,7 @@
         $('ct-cetak').onclick = function () {
           var rbp = Array.prototype.filter.call(el.querySelectorAll('[data-r]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
           if (!rbp.length) { PN.toast('Pilih rombel.', 'warn'); return; }
-          var b = this; b.disabled = true;
-          PN.panggil('dokumen', { jenis: 'kartu', rombel: rbp }).then(function (r) {
-            b.disabled = false;
+          tungguTombol(this, PN.panggil('dokumen', { jenis: 'kartu', rombel: rbp })).then(function (r) {
             if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
             A.ds._sekolah = r.data.sekolah;
             cetakKartu(r.data.peserta, rbp, { foto: $('ct-foto').checked });
@@ -1121,11 +1138,14 @@
           '<p><button class="tautan" id="ct-semua">Pilih semua</button></p><div class="pilih-grid">' + urut.map(function (u) {
             return '<label class="pilih-kartu"><input type="checkbox" class="kotak-cek" value="' + esc(u.id) + '" data-u' + (pilihAwal.indexOf(u) > -1 ? ' checked' : '') + '><span>' + esc(u.nama) + '<small>' + esc(u.mapel || '-') + ' · ' + PN.tanggal(u.tanggal) + ' · ' + u.sesi.length + ' sesi</small></span></label>';
           }).join('') + '</div><div class="baris-aksi kanan" style="margin-top:16px"><button class="btn btn-primary" id="ct-buka">' + ikon('printer', 'ic-sm') + 'Cetak jadwal pengawas</button></div>';
-        $('ct-semua').onclick = function () { var cb = el.querySelectorAll('[data-u]'), semua = Array.prototype.every.call(cb, function (x) { return x.checked; }); Array.prototype.forEach.call(cb, function (x) { x.checked = !semua; }); };
+        var dipilih = function () { return Array.prototype.filter.call(el.querySelectorAll('[data-u]'), function (x) { return x.checked; }).map(function (x) { return x.value; }); };
+        var tSiap = null, siapkan = function () { clearTimeout(tSiap); tSiap = setTimeout(function () { var ids = dipilih(); if (ids.length) ambilDok({ jenis: 'pengawas', id_ujian: ids }); }, 600); };
+        $('ct-semua').onclick = function () { var cb = el.querySelectorAll('[data-u]'), semua = Array.prototype.every.call(cb, function (x) { return x.checked; }); Array.prototype.forEach.call(cb, function (x) { x.checked = !semua; }); siapkan(); };
+        el.addEventListener('change', siapkan); siapkan();
         $('ct-buka').onclick = function () {
-          var ids = Array.prototype.filter.call(el.querySelectorAll('[data-u]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+          var ids = dipilih();
           if (!ids.length) { PN.toast('Pilih ujian.', 'warn'); return; }
-          cetakPengawas(ids);
+          cetakPengawas(ids, this);
         };
         return;
       }
@@ -1141,15 +1161,22 @@
         $('ct-sesi').innerHTML = u ? (tab === 'hadir' && u.sesi.length > 1 ? '<option value="*">Semua ruang (' + u.sesi.length + ' sesi, satu ruang per lembar)</option>' : '') +
           u.sesi.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.ruang) + ' · ' + PN.jam(s.mulai) + ' (' + s.jumlah + ' peserta)</option>'; }).join('') : '';
       };
-      $('ct-ujian').onchange = isiSesi; isiSesi();
+      var sesiHadir = function () { var v = $('ct-sesi').value; return v === '*' ? ujianIni().sesi.map(function (x) { return x.id; }) : v; };
+      var paramKosong = function () { var u = ujianIni(); return u && u.sesi.length ? { jenis: 'berita', id_sesi: u.sesi.map(function (x) { return x.id; }) } : null; };
+      var siapkan = function () {
+        if (tab === 'hadir') { if ($('ct-sesi').value) ambilDok({ jenis: 'hadir', id_sesi: sesiHadir() }); }
+        else if (paramKosong()) ambilDok(paramKosong());
+      };
+      $('ct-ujian').onchange = function () { isiSesi(); siapkan(); }; isiSesi();
+      $('ct-sesi').onchange = siapkan; siapkan();
       $('ct-buka').onclick = function () {
         var v = $('ct-sesi').value; if (!v) { PN.toast('Ujian ini belum punya sesi.', 'warn'); return; }
         if (tab === 'berita') { PN.beritaAcara(v); return; }
-        cetakHadir(v === '*' ? ujianIni().sesi.map(function (x) { return x.id; }) : v);
+        cetakHadir(sesiHadir(), this);
       };
       if ($('ct-kosong')) $('ct-kosong').onclick = function () {
-        var u = ujianIni(); if (!u || !u.sesi.length) { PN.toast('Ujian ini belum punya sesi.', 'warn'); return; }
-        PN.panggil('dokumen', { jenis: 'berita', id_sesi: u.sesi.map(function (x) { return x.id; }) }).then(function (r) {
+        var u = ujianIni(), pk = paramKosong(); if (!pk) { PN.toast('Ujian ini belum punya sesi.', 'warn'); return; }
+        tungguTombol(this, ambilDok(pk)).then(function (r) {
           if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
           PN.cetak(r.data.daftar.map(function (x) { return htmlBerita(r.data.sekolah, x.sesi, x.peserta, null, true); }).join(''), 'Berita Acara ' + u.nama);
         });
@@ -1171,16 +1198,16 @@
       ttd([null, { atas: esc(tempatTtd(sek)) + ', ' + tanggalId(s.mulai), jabatan: 'Pengawas', nama: s.pengawas, nip: s.nip_pengawas }]) + '</div></div>';
   }
 
-  function cetakHadir(idSesi) {
-    PN.panggil('dokumen', { jenis: 'hadir', id_sesi: idSesi }).then(function (r) {
+  function cetakHadir(idSesi, tombol) {
+    tungguTombol(tombol, ambilDok({ jenis: 'hadir', id_sesi: idSesi })).then(function (r) {
       if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
       var d = r.data, daftar = d.daftar || [{ sesi: d.sesi, peserta: d.peserta }];
       PN.cetak(daftar.map(function (x) { return htmlHadir(d.sekolah, x.sesi, x.peserta); }).join(''), 'Daftar Hadir ' + (daftar.length > 1 ? daftar[0].sesi.nama_ujian : daftar[0].sesi.ruang));
     });
   }
 
-  function cetakPengawas(ids) {
-    PN.panggil('dokumen', { jenis: 'pengawas', id_ujian: ids }).then(function (r) {
+  function cetakPengawas(ids, tombol) {
+    tungguTombol(tombol, ambilDok({ jenis: 'pengawas', id_ujian: ids })).then(function (r) {
       if (!r.ok) { PN.toast(r.pesan, 'danger'); return; }
       var sek = r.data.sekolah, baris = [];
       (r.data.daftar || [r.data.ujian]).forEach(function (u) {
@@ -1253,11 +1280,12 @@
       if (!data) return;
       var catatan = $('ba-catatan') ? $('ba-catatan').value.trim() : '';
       if (e.target.closest('[data-simpan]')) {
-        PN.panggil('simpanBeritaAcara', { id_sesi: idSesi, catatan: catatan }).then(function (r) { PN.toast(r.ok ? 'Catatan berita acara tersimpan.' : r.pesan, r.ok ? 'ok' : 'danger'); });
+        PN.panggil('simpanBeritaAcara', { id_sesi: idSesi, catatan: catatan }).then(function (r) { if (r.ok) data.sesi.berita_acara = catatan; PN.toast(r.ok ? 'Catatan berita acara tersimpan.' : r.pesan, r.ok ? 'ok' : 'danger'); });
         return;
       }
       if (e.target.closest('[data-cetak]')) {
-        PN.panggil('simpanBeritaAcara', { id_sesi: idSesi, catatan: catatan });
+        // Simpan catatan hanya bila berubah (v1.2.6): mencetak ulang tidak menulis ke server dan tidak membuang simpanan daftar ujian
+        if (catatan !== String(data.sesi.berita_acara || '')) { PN.panggil('simpanBeritaAcara', { id_sesi: idSesi, catatan: catatan }); data.sesi.berita_acara = catatan; }
         PN.cetak(htmlBerita(data.sekolah, data.sesi, data.peserta, catatan, false), 'Berita Acara ' + data.sesi.ruang);
       }
     };
