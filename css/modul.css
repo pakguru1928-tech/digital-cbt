@@ -471,3 +471,50 @@ button.tautan { border: 0; background: none; padding: 0; font: inherit; color: v
 .pin-kunci > span { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--danger, #B91C1C); }
 .pin-kunci > b { font-size: 26px; letter-spacing: .12em; color: var(--text); }
 .pin-kunci > small { font-size: 12.5px; color: var(--muted); }
+
+/* ---------- v1.2.7 Nilai per kelas & koreksi per siswa ---------- */
+.tab-kelas { margin-bottom: 0; }
+.tab-kelas .jumlah { display: inline-block; min-width: 22px; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 700; }
+.tab-kelas .aktif .jumlah { background: var(--primary-tint); color: var(--primary); }
+.tab-kelas .jumlah.perlu { background: var(--warn-tint); color: var(--warn); }
+.kelas-ringkas { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.kelas-ringkas:empty { display: none; }
+.chip-kelas { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--border-strong); background: #fff; color: var(--muted); font-size: 13px; text-decoration: none; }
+.chip-kelas b { color: var(--text); }
+.chip-kelas:hover { border-color: var(--primary); }
+.chip-kelas.perlu { border-color: var(--warn-border); background: var(--warn-tint); color: var(--warn); }
+.chip-kelas.beres { border-color: var(--ok-border); background: var(--ok-tint); color: var(--ok); }
+.tabel th.no, .tabel td.no { width: 46px; text-align: center; color: var(--muted); }
+.koreksi-kepala { position: sticky; top: 76px; z-index: 12; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding: 12px 18px; margin-bottom: 14px; background: rgba(255, 255, 255, .97); border: 1px solid var(--border); border-radius: var(--r-xl); box-shadow: var(--shadow-kartu); }
+.koreksi-siswa { flex: 1 1 280px; min-width: 0; }
+.koreksi-siswa select { font-weight: 700; font-size: 16px; max-width: 100%; }
+.koreksi-siswa p { margin: 6px 0 0; }
+.koreksi-nilai { text-align: center; min-width: 110px; }
+.koreksi-nilai small { display: block; color: var(--muted); font-size: 12px; }
+.koreksi-nilai b { display: block; font-size: 28px; line-height: 1.1; font-weight: 800; color: var(--primary); }
+.koreksi-aksi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.sakelar.kecil { font-size: 14px; }
+.jawaban-siswa { margin: 12px 0 0; }
+.teks-isian { padding: 1px 8px; border-radius: 6px; background: var(--surface-2); font-family: var(--mono); font-size: 14px; }
+.opsi-tampil li.pilihan-siswa { box-shadow: inset 0 0 0 2px var(--primary); }
+.opsi-tampil li.pilihan-siswa::after { content: "jawaban siswa"; margin-left: auto; align-self: center; padding: 1px 8px; border-radius: 999px; background: var(--primary); color: #fff; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+.skor-baris { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
+.label-skor { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+.input-skor { width: 86px; text-align: center; font-weight: 700; font-size: 16px; }
+.input-skor.salah { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(185, 28, 28, .15); }
+.stimulus-lipat { margin-bottom: 10px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface-2); }
+.stimulus-lipat summary { cursor: pointer; padding: 8px 12px; font-weight: 600; font-size: 14px; color: var(--muted); }
+.stimulus-lipat .isi-soal { padding: 0 12px 10px; }
+.area-cetak .nilai-kelas td, .area-cetak .nilai-kelas th { padding-top: 1.2mm; padding-bottom: 1.2mm; }
+.area-cetak .ringkas-dok { width: auto; margin: 3mm 0 0; font-size: 11pt; }
+.area-cetak .ringkas-dok td { padding: .6mm 2mm .6mm 0; white-space: nowrap; }
+.area-cetak .ringkas-dok td:nth-child(2n) { padding-right: 9mm; }
+@media (max-width: 760px) {
+  .koreksi-kepala { position: static; padding: 10px 12px; gap: 8px 12px; }
+  .koreksi-nilai { min-width: 0; text-align: left; }
+  .koreksi-nilai b { font-size: 22px; }
+  .koreksi-aksi { width: 100%; }
+  .koreksi-aksi .btn { flex: 1; justify-content: center; }
+  .skor-baris .spasi { display: none; }
+}
+.poin-soal { min-width: 58px; text-align: right; font-weight: 700; font-size: 13.5px; color: var(--primary); white-space: nowrap; font-variant-numeric: tabular-nums; }

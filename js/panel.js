@@ -23,7 +23,7 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.6';
+  var VERSI_TAMPILAN = '1.2.7';
   // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
   (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
@@ -51,7 +51,7 @@
   // Data berisi password kartu siswa atau isi soal hanya disimpan di memori (tidak di localStorage),
   // agar tidak tertinggal di komputer bersama bila guru lupa keluar.
   var HANYA_MEMORI = { dataSekolah: 1, bankSoal: 1 };
-  var BACA_LAIN = /^(muatBanyak|bootstrap|statusRuang|ringkasanHariIni|rekapNilai|detailJawaban|ambilSoal|ambilGambar|dokumen|ambilJawabanEsai|bacaArsip|alatAdmin|usulPeserta|arsipkan|imporVersiLama|ping)$/;
+  var BACA_LAIN = /^(muatBanyak|bootstrap|statusRuang|ringkasanHariIni|rekapNilai|detailJawaban|ambilSoal|ambilGambar|dokumen|ambilJawabanEsai|koreksiKelas|ringkasNilai|bacaArsip|alatAdmin|usulPeserta|arsipkan|imporVersiLama|ping)$/;
   // v1.2.4: data HANYA_MEMORI juga disimpan di sessionStorage tab ini, sehingga muat ulang (F5) tidak menunggu server.
   // sessionStorage hilang saat tab/browser ditutup dan dihapus saat keluar, jadi tidak tertinggal di komputer bersama.
   var _inflight = {}, _cepat = {};
@@ -88,7 +88,7 @@
     simpanUjian: ['daftarUjian', 'daftarPaket'], hapusUjian: ['daftarUjian', 'daftarPaket'], perpanjangSanggah: ['daftarUjian', 'daftarArsip'],
     tindakanPengawas: ['daftarUjian'], tutupSesi: ['daftarUjian'], simpanBeritaAcara: ['daftarUjian'], cekKesiapan: ['daftarUjian'],
     koreksi: ['daftarUjian', 'rekapSekolah'], koreksiUlang: ['rekapSekolah'], verifikasi: ['daftarUjian', 'rekapSekolah'],
-    publikasi: ['daftarUjian', 'rekapSekolah', 'daftarArsip'], simpanNilaiEsai: ['rekapSekolah']
+    publikasi: ['daftarUjian', 'rekapSekolah', 'daftarArsip'], simpanNilaiEsai: ['daftarUjian', 'rekapSekolah'], simpanSkorSiswa: ['daftarUjian', 'rekapSekolah']
   };
   var KUNCI_BASI = 'cbt_c_basi';
   function basiSejak() { try { return Number(localStorage.getItem(KUNCI_BASI) || 0); } catch (e) { return 0; } }

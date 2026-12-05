@@ -473,7 +473,7 @@
       '<label class="field"><span class="label">Mapel</span><select class="input" data-f="id_mapel"' + (opsi.mapelTetap ? ' disabled' : '') + '>' + mp.map(function (m) { return '<option value="' + esc(m.id) + '"' + (q.id_mapel === m.id ? ' selected' : '') + '>' + esc(m.nama) + '</option>'; }).join('') + '</select></label>' +
       '<label class="field"><span class="label">Tingkat</span><select class="input" data-f="tingkat">' + ['', 7, 8, 9].map(function (t) { return '<option value="' + t + '"' + (String(q.tingkat) === String(t) ? ' selected' : '') + '>' + (t || '-') + '</option>'; }).join('') + '</select></label>' +
       '<label class="field"><span class="label">Jenis soal</span><select class="input" data-f="jenis"' + (q.sumber === 'potong_pdf' ? ' disabled' : '') + '>' + Object.keys(JENIS).map(function (j) { return '<option value="' + j + '"' + (q.jenis === j ? ' selected' : '') + '>' + JENIS[j] + '</option>'; }).join('') + '</select></label>' +
-      '<label class="field"><span class="label">Bobot</span><input class="input" type="number" min="0.5" max="10" step="0.5" data-f="bobot" value="' + esc(q.bobot) + '"></label>' +
+      '<label class="field"><span class="label">' + (q.jenis === 'ESAI' ? 'Bobot (pengali skor maks)' : 'Poin soal (bobot)') + '</span><input class="input" type="number" min="0.5" max="10" step="0.5" data-f="bobot" value="' + esc(q.bobot) + '" title="' + (q.jenis === 'ESAI' ? 'Poin esai = skor maksimal rubrik × bobot' : 'Poin maksimal soal ini') + '"></label>' +
       (stim.length ? '<label class="field lebar-penuh"><span class="label">Stimulus bersama</span><select class="input" data-f="id_stimulus"><option value="">Tanpa stimulus</option>' + stim.map(function (s) { return '<option value="' + esc(s.id) + '"' + (q.id_stimulus === s.id ? ' selected' : '') + '>' + esc(s.judul) + '</option>'; }).join('') + '</select></label>' : '') +
       '</div>' +
       '<div class="alat" data-alat>' +
@@ -1409,17 +1409,30 @@
             '<div class="baris-aksi"><button class="tombol-ikon" data-lihat="' + esc(q.id) + '" aria-label="Lihat">' + ikon('eye', 'ic-sm') + '</button><button class="tombol-ikon" data-tambah="' + esc(q.id) + '" aria-label="Tambahkan">' + ikon('plus', 'ic-sm') + '</button></div></div>';
         }).join('') : '<div class="kosong-isi"><p>Tidak ada soal lain di mapel ini.</p></div>';
       }
+      // v1.2.7: poin maksimal soal = bobot; esai = skor maksimal rubrik × bobot. Total poin dibandingkan dengan 100.
+      function fp(n) { return (Math.round(n * 100) / 100).toLocaleString('id-ID'); }
       function renderTerpilih() {
-        var tot = 0, per = {};
+        var tot = 0, per = {}, esaiTanpaMaks = 0;
         $('pe-terpilih').innerHTML = M.soal_ids.length ? M.soal_ids.map(function (sid, i) {
           var q = bankPeta[sid] || { teks: '(soal tidak ditemukan)', jenis: '?' };
-          var b = M.bobot[sid] || q.bobot || 1; tot += b; per[q.jenis] = (per[q.jenis] || 0) + 1;
-          return '<div class="baris-soal"><span class="no">' + (i + 1) + '</span><div><div class="teks">' + esc(q.teks || '(soal bergambar)') + '</div><div class="meta"><span class="label-jenis">' + q.jenis + '</span>' + (q.st ? '<span class="chip">Stimulus</span>' : '') + '</div></div>' +
-            '<div class="baris-aksi">' + (kunci ? '<span class="kecil muted">bobot ' + b + '</span>' : '<input class="input input-bobot" type="number" min="0.5" max="10" step="0.5" value="' + b + '" data-bobot="' + esc(sid) + '" title="Bobot" aria-label="Bobot soal ' + (i + 1) + '">' +
+          var b = M.bobot[sid] || q.bobot || 1, esai = q.jenis === 'ESAI', sm = Number(q.skor_maks) || 0, pm = esai && sm > 0 ? sm * b : b;
+          if (esai && !sm) esaiTanpaMaks++;
+          tot += pm; per[q.jenis] = (per[q.jenis] || 0) + 1;
+          return '<div class="baris-soal"><span class="no">' + (i + 1) + '</span><div><div class="teks">' + esc(q.teks || '(soal bergambar)') + '</div><div class="meta"><span class="label-jenis">' + q.jenis + '</span>' + (q.st ? '<span class="chip">Stimulus</span>' : '') +
+            (esai ? '<span class="kecil muted">' + (sm ? 'skor maks ' + fp(sm) + (b !== 1 ? ' × bobot ' + fp(b) : '') : 'skor maks belum termuat') + '</span>' : '') + '</div></div>' +
+            '<div class="baris-aksi">' + (kunci ? '<span class="poin-soal">' + fp(pm) + ' poin</span>' :
+              (esai ? '<span class="kecil muted" title="Bobot esai = pengali skor maksimal">×</span>' : '') +
+              '<input class="input input-bobot" type="number" min="0.5" max="10" step="0.5" value="' + b + '" data-bobot="' + esc(sid) + '" title="' + (esai ? 'Bobot (pengali skor maksimal esai)' : 'Poin soal') + '" aria-label="' + (esai ? 'Bobot' : 'Poin') + ' soal ' + (i + 1) + '">' +
+              '<span class="poin-soal" title="Poin maksimal soal ini">' + fp(pm) + ' poin</span>' +
             '<button class="tombol-ikon" data-naik="' + i + '"' + (i ? '' : ' disabled') + ' aria-label="Naik">' + ikon('up', 'ic-sm') + '</button><button class="tombol-ikon" data-turun="' + i + '"' + (i < M.soal_ids.length - 1 ? '' : ' disabled') + ' aria-label="Turun">' + ikon('down', 'ic-sm') + '</button>' +
             '<button class="tombol-ikon bahaya" data-buang="' + i + '" aria-label="Keluarkan">' + ikon('x', 'ic-sm') + '</button>') + '</div></div>';
         }).join('') : '<div class="kosong-isi"><p>Belum ada soal. Tambahkan dari bank soal di sebelah kiri.</p></div>';
-        $('pe-ringkas').textContent = M.soal_ids.length + ' soal · total bobot ' + tot + (Object.keys(per).length ? ' · ' + Object.keys(per).map(function (k) { return k + ' ' + per[k]; }).join(', ') : '');
+        var pas = Math.abs(tot - 100) < 1e-9;
+        $('pe-ringkas').innerHTML = esc(M.soal_ids.length + ' soal · total poin maksimal ') + '<b>' + fp(tot) + '</b>' +
+          (M.soal_ids.length ? ' ' + (pas ? '<span class="pill pill-ok">' + ikon('check-c') + 'pas 100</span>' : '<span class="pill pill-warn" title="Nilai tetap dihitung ke skala 100 (poin ÷ total × 100), tetapi tidak sama dengan jumlah poin">' + (tot < 100 ? 'kurang ' + fp(100 - tot) : 'lebih ' + fp(tot - 100)) + ' dari 100</span>') : '') +
+          (Object.keys(per).length ? esc(' · ' + Object.keys(per).map(function (k) { return k + ' ' + per[k]; }).join(', ')) : '') +
+          (esaiTanpaMaks ? '<br><span class="kecil">Skor maksimal ' + esaiTanpaMaks + ' esai belum termuat; muat ulang halaman setelah server diperbarui.</span>' : '') +
+          '<br><span class="kecil muted">Poin soal = bobot; esai = skor maksimal × bobot. Bila total 100, nilai siswa = jumlah poinnya.</span>';
         if (!kunci) $('pe-mapel').disabled = !!M.soal_ids.length;
       }
       renderBankPaket(); renderTerpilih();
