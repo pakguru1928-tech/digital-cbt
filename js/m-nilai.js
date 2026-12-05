@@ -6,6 +6,7 @@
   'use strict';
   var PN = window.PANEL, $ = PN.$, esc = PN.esc, ikon = PN.ikon;
   var N = { rekap: {}, ujian: null };
+  document.addEventListener('cbt:ganti-peran', function () { N.rekap = {}; N.ujian = null; });
   var WARNA = ['#3B5BDB', '#0D9488']; // divalidasi: CVD & kontras lulus (dataviz validate_palette)
   var ALUR = ['Selesai', 'Dikoreksi', 'Terverifikasi', 'Dipublikasi'];
 
@@ -448,10 +449,16 @@
   function cetakLaporan(R, perRombel, st, nilai) {
     var U = R.ujian, kop = window.MADMIN ? window.MADMIN.kopSekolah : function () { return ''; };
     sekolahCetak().then(function (s) {
-      PN.cetak('<div class="halaman">' + kop(s) + '<h2>Laporan Hasil ' + esc(U.nama) + '</h2><p>Mapel ' + esc(U.mapel) + ' · ' + PN.tanggal(U.tanggal) + ' · batas tuntas ' + U.batas_tuntas + ' · rata-rata ' + f1(st.rata) + ' · tuntas ' + (st.n ? Math.round(st.tuntas / st.n * 100) : 0) + '%</p>' +
-        '<table><thead><tr><th>Rombel</th><th>Dinilai</th><th>Rata-rata</th><th>Terendah</th><th>Tertinggi</th><th>Tuntas</th></tr></thead><tbody>' + perRombel.map(function (d) { return '<tr><td>' + esc(d.rombel) + '</td><td class="tengah">' + d.n + '</td><td class="tengah">' + f1(d.rata) + '</td><td class="tengah">' + f1(d.min) + '</td><td class="tengah">' + f1(d.maks) + '</td><td class="tengah">' + d.tuntas + ' (' + d.pct + '%)</td></tr>'; }).join('') + '</tbody></table>' +
+      // v1.2.5: format dokumen sekolah (judul bergaris bawah, identitas, tabel ber-kepala abu-abu, tanda tangan guru & kepala sekolah)
+      var M = window.MADMIN || {}, judul = M.judulDok ? M.judulDok('LAPORAN HASIL UJIAN', [String(U.nama || '').toUpperCase(), s.tahun ? 'TAHUN PELAJARAN ' + s.tahun : '']) : '<h2>Laporan Hasil ' + esc(U.nama) + '</h2>';
+      var ttd = M.ttd ? M.ttd([{ atas: 'Mengetahui,', jabatan: 'Kepala Sekolah', nama: s.kepsek, nip: s.nip_kepsek },
+        { atas: esc(M.tempatTtd(s)) + ', ' + M.tanggalId(), jabatan: 'Guru Mata Pelajaran', nama: (PN.P.pengguna || {}).nama, nip: '' }]) : '';
+      PN.cetak('<div class="halaman" data-satu="0.82">' + kop(s) + judul +
+        '<table class="tanpa-garis identitas-dok"><tr><td>Mata Pelajaran</td><td>:</td><td>' + esc(U.mapel) + '</td><td>Tanggal</td><td>:</td><td>' + PN.tanggal(U.tanggal) + '</td></tr>' +
+        '<tr><td>Batas tuntas</td><td>:</td><td>' + U.batas_tuntas + '</td><td>Rata-rata</td><td>:</td><td>' + f1(st.rata) + ' · tuntas ' + (st.n ? Math.round(st.tuntas / st.n * 100) : 0) + '%</td></tr></table>' +
+        '<table class="tabel-dok"><thead><tr><th>Rombel</th><th>Dinilai</th><th>Rata-rata</th><th>Terendah</th><th>Tertinggi</th><th>Tuntas</th></tr></thead><tbody>' + perRombel.map(function (d) { return '<tr><td>' + esc(d.rombel) + '</td><td class="tengah">' + d.n + '</td><td class="tengah">' + f1(d.rata) + '</td><td class="tengah">' + f1(d.min) + '</td><td class="tengah">' + f1(d.maks) + '</td><td class="tengah">' + d.tuntas + ' (' + d.pct + '%)</td></tr>'; }).join('') + '</tbody></table>' +
         '<div style="margin:6mm 0">' + svgHistogram(nilai) + '</div>' +
-        (Object.keys(R.analisis).length ? '<h2 style="font-size:11pt">Analisis butir</h2><table><thead><tr><th>Soal</th><th>Jenis</th><th>p</th><th>D</th><th>Kategori</th></tr></thead><tbody>' + R.soal.map(function (q) { var a = R.analisis[q.id]; return a ? '<tr><td class="tengah">' + q.no + '</td><td>' + q.jenis + '</td><td class="tengah">' + f1(a.p) + '</td><td class="tengah">' + f1(a.d) + '</td><td>' + esc(a.kategori) + '</td></tr>' : ''; }).join('') + '</tbody></table>' : '') + '</div>', 'Laporan ' + U.nama);
+        (Object.keys(R.analisis).length ? '<p style="margin:4mm 0 1.5mm;font-weight:700">Analisis butir soal</p><table class="tabel-dok"><thead><tr><th>Soal</th><th>Jenis</th><th>p</th><th>D</th><th>Kategori</th></tr></thead><tbody>' + R.soal.map(function (q) { var a = R.analisis[q.id]; return a ? '<tr><td class="tengah">' + q.no + '</td><td>' + q.jenis + '</td><td class="tengah">' + f1(a.p) + '</td><td class="tengah">' + f1(a.d) + '</td><td>' + esc(a.kategori) + '</td></tr>' : ''; }).join('') + '</tbody></table>' : '') + ttd + '</div>', 'Laporan ' + U.nama);
     });
   }
 

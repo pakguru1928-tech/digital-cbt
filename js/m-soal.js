@@ -8,6 +8,10 @@
   var JENIS = { PG: 'Pilihan ganda', PGK: 'PG kompleks', BS: 'Benar–salah', JODOH: 'Menjodohkan', ISIAN: 'Isian singkat', ESAI: 'Uraian' };
   var HURUF = 'ABCDEFGHIJ';
   var S = { bank: null, full: {}, stim: {}, saring: { mapel: '', tingkat: '', jenis: '', pembuat: '', status: 'aktif', cari: '' }, hal: 0, pilih: {}, impor: null, paket: null };
+  document.addEventListener('cbt:ganti-peran', function () {
+    S.bank = null; S.paket = null; S.pilih = {}; S.hal = 0;
+    S.saring = { mapel: '', tingkat: '', jenis: '', pembuat: '', status: 'aktif', cari: '' };
+  });
 
   // =========================================================================
   // Pembantu umum
@@ -18,6 +22,13 @@
   function teksPolos(h) { var d = document.createElement('div'); d.innerHTML = h || ''; d.querySelectorAll('.katex-mathml,annotation').forEach(function (x) { x.remove(); }); return (d.textContent || '').replace(/\s+/g, ' ').trim(); }
   function idSem() { return 'tmp-' + Math.random().toString(36).slice(2, 9); }
   function tampilKatex() { return API.katex(); }
+  // v1.2.5: tunggu pustaka KaTeX hanya bila isi memang memuat rumus; selain itu pustaka diunduh di latar (untuk tombol rumus)
+  function adaRumus(x) { return /katex|\$/.test(typeof x === 'string' ? x : JSON.stringify(x || '')); }
+  function katexBila(x) {
+    if (adaRumus(x)) return tampilKatex();
+    tampilKatex().catch(function () { /* diulang saat tombol rumus dipakai */ });
+    return Promise.resolve();
+  }
   function opsiDaftar(q) { var o = q.opsi || {}; return q.jenis === 'BS' ? (o.pernyataan || []) : q.jenis === 'JODOH' ? (o.kiri || []) : (o.opsi || []); }
 
   /** Render soal seperti di layar siswa. opsi: { stimulus, kunci (tampilkan kunci), klik (opsi bisa diklik untuk memilih kunci) } */
@@ -134,24 +145,29 @@
     tiap(function (h) { kumpul(h); return h; });
     var daftar = Object.keys(semua);
     if (!daftar.length) return Promise.resolve(0);
-    var batch = [], kini = [], ukuran = 0;
-    daftar.forEach(function (d) {
-      if (kini.length && (ukuran + d.length > 1800000 || kini.length >= 15)) { batch.push(kini); kini = []; ukuran = 0; }
+    // v1.2.5: batch lebih kecil (≤6 gambar / ±1 MB) dan tiga batch dikirim bersamaan; server menyimpan tiap gambar
+    // ke Drive satu per satu, jadi membagi pekerjaan ke beberapa eksekusi memangkas waktu tunggu impor bergambar.
+    var batch = [], kini = [], ukuran = 0, urut = {};
+    daftar.forEach(function (d, i) {
+      urut[d] = i + 1;
+      if (kini.length && (ukuran + d.length > 1000000 || kini.length >= 6)) { batch.push(kini); kini = []; ukuran = 0; }
       kini.push(d); ukuran += d.length;
     });
     if (kini.length) batch.push(kini);
-    var p = Promise.resolve(), selesai = 0;
-    batch.forEach(function (b) {
-      p = p.then(function () {
-        return PN.panggil('unggahGambar', { gambar: b.map(function (d, i) { return { data: d, nama: 'soal-' + (selesai + i + 1) }; }) }, { timeout: 120000 }).then(function (r) {
-          if (!r.ok) throw new Error(r.pesan || 'Gambar gagal diunggah.');
-          r.data.ids.forEach(function (id, i) { semua[b[i]] = id; });
-          selesai += b.length;
-          if (onProgres) onProgres('Mengunggah gambar ' + selesai + ' dari ' + daftar.length + '…');
-        });
+    var antre = batch.slice(), selesai = 0;
+    function pekerja() {
+      var b = antre.shift();
+      if (!b) return Promise.resolve();
+      return PN.panggil('unggahGambar', { gambar: b.map(function (d) { return { data: d, nama: 'soal-' + urut[d] }; }) }, { timeout: 120000 }).then(function (r) {
+        if (!r.ok) { antre.length = 0; throw new Error(r.pesan || 'Gambar gagal diunggah.'); }
+        r.data.ids.forEach(function (id, i) { semua[b[i]] = id; });
+        selesai += b.length;
+        if (onProgres) onProgres('Mengunggah gambar ' + selesai + ' dari ' + daftar.length + '…');
+        return pekerja();
       });
-    });
-    return p.then(function () {
+    }
+    var jalur = []; for (var j = 0; j < Math.min(3, batch.length); j++) jalur.push(pekerja());
+    return Promise.all(jalur).then(function () {
       tiap(function (h) {
         return String(h || '').replace(pola, function (tag, src) {
           return semua[src] ? tag.replace(' src="' + src + '"', ' data-gid="' + semua[src] + '"').replace('src="' + src + '"', 'data-gid="' + semua[src] + '"') : tag;
@@ -392,7 +408,11 @@
     PN.modal('<div class="modal-kepala"><h2>' + esc(judulModal || 'Lihat sebagai siswa') + '</h2><p>Kunci jawaban ditandai hijau (tidak terlihat oleh siswa).</p></div><div class="modal-isi" id="lihat-isi"><div class="kerangka-muat"></div></div>' +
       '<div class="modal-kaki"><button class="btn btn-secondary" data-tutup>Tutup</button></div>', 'penuh');
     $('modal-isi').onclick = function (e) { if (e.target.closest('[data-tutup]')) PN.tutupModal(); };
-    Promise.all([ambilSoal(ids), tampilKatex()]).then(function (r) {
+    ambilSoal(ids).then(function (qs) {
+      // Rumus tersimpan sudah berbentuk HTML jadi: cukup CSS KaTeX, tidak perlu menunggu pustaka penuh (v1.2.5)
+      var stim = qs.map(function (q) { return S.stim[q.id_stimulus] || ''; });
+      return (adaRumus(qs) || adaRumus(stim) ? API.katexCss() : Promise.resolve()).then(function () { return [qs]; });
+    }).then(function (r) {
       var sudah = {};
       $('lihat-isi').innerHTML = r[0].map(function (q, i) {
         var st = q.id_stimulus && !sudah[q.id_stimulus] && S.stim[q.id_stimulus] ? S.stim[q.id_stimulus] : null;
@@ -721,7 +741,10 @@
       '<button class="btn btn-secondary" id="ed-lihat">' + ikon('eye', 'ic-sm') + 'Pratinjau</button><button class="btn btn-primary" id="ed-simpan">' + ikon('check', 'ic-sm') + 'Simpan soal</button></div>';
     var kunciDraf = 'cbt_draf_soal_' + PN.P.pengguna.id + '_' + (id || 'baru');
     var mp = mapelSaya();
-    var siap = id ? Promise.all([ambilSoal([id]), tampilKatex()]).then(function (r) { return r[0][0]; }) : tampilKatex().then(function () { return null; });
+    var siap = (id ? ambilSoal([id]).then(function (r) { return r[0]; }) : Promise.resolve(null)).then(function (q) {
+      var draf = ''; try { draf = localStorage.getItem(kunciDraf) || ''; } catch (e) { draf = ''; }
+      return katexBila([q, draf]).then(function () { return q; });
+    });
     siap.then(function (q) {
       if (id && !q) throw new Error('Soal tidak ditemukan.');
       var draf = null;

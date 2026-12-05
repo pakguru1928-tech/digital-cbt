@@ -27,6 +27,9 @@
    * kode jaringan: JARINGAN (tanpa sinyal), WAKTU (habis waktu), SIBUK (server penuh).
    */
   API.riwayat = [];
+  API.peranAktif = null;   // diisi panel staf: function () { return peran aktif }
+  function peranAktif() { try { return API.peranAktif ? String(API.peranAktif() || '') : ''; } catch (e) { return ''; } }
+
   API.panggil = function (aksi, data, tiket, opsi) {
     opsi = opsi || {};
     if (!API.siap()) return Promise.resolve({ ok: false, kode: 'KONFIG', pesan: 'Alamat server belum diatur di js/config.js.' });
@@ -36,7 +39,9 @@
     return fetch(API.url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ a: aksi, d: data || {}, t: tiket || '' }),
+      // p: peran yang sedang dipakai di panel staf (v1.2.5), agar akun ganda (mis. admin + guru) di peran Guru
+      // hanya melihat mapel yang diampu. Halaman siswa tidak mengirimnya.
+      body: JSON.stringify(peranAktif() ? { a: aksi, d: data || {}, t: tiket || '', p: peranAktif() } : { a: aksi, d: data || {}, t: tiket || '' }),
       redirect: 'follow', cache: 'no-store', credentials: 'omit',
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (res) {
@@ -80,7 +85,7 @@
     });
   };
 
-  /** Inisial logo dari nama sekolah, mis. "SMP Negeri 3 Batipuh" → "3B". */
+  /** Inisial logo dari nama sekolah, mis. "SMP Negeri 3 Kota" → "3K". */
   API.monogram = function (nama) {
     nama = String(nama || '').trim();
     var angka = (nama.match(/\d+/) || [''])[0];
@@ -182,6 +187,8 @@
   API.katex = function () {
     return Promise.all([API.muatSkrip('./vendor/katex/katex.min.css'), API.muatSkrip('./vendor/katex/katex.min.js')]);
   };
+  /** v1.2.5: rumus yang sudah tersimpan (HTML KaTeX jadi) cukup ditampilkan dengan CSS-nya (±25 KB), tanpa pustaka 273 KB. */
+  API.katexCss = function () { return API.muatSkrip('./vendor/katex/katex.min.css'); };
 
   /** Unduh Blob sebagai file. */
   API.unduh = function (blob, nama) {

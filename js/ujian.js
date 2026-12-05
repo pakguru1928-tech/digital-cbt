@@ -860,6 +860,19 @@
   }
   function jadwalSinkron(ms) { clearTimeout(timerSinkron); S.sinkronBerikut = Date.now() + ms; timerSinkron = setTimeout(sinkron, ms); }
 
+  // v1.2.5: keluar halaman dilaporkan ke server dalam beberapa detik, tidak menunggu sinkron berkala (2–3 menit),
+  // sehingga kartu siswa di Panel Pengawas cepat berubah. Paling sering sekali per 20 detik per perangkat (siswa yang
+  // bolak-balik aplikasi tidak membebani server); jeda acak menyebar kiriman bila banyak siswa keluar bersamaan.
+  var laporKeluarT = 0;   // waktu kiriman laporan keluar terakhir yang dijadwalkan
+  function laporKeluarSegera(jedaMaks) {
+    if (!S || S.status !== 'mengerjakan') return;
+    var kini = Date.now();
+    var ms = Math.max(800, laporKeluarT + 20000 - kini) + Math.random() * (jedaMaks || 3000);
+    if (S.sinkronBerikut && S.sinkronBerikut > kini && S.sinkronBerikut - kini < ms + 500) return;   // sinkron berikutnya sudah dekat
+    laporKeluarT = kini + ms;
+    jadwalSinkron(ms);
+  }
+
   function setStatus(s) {
     var el = $('u-simpan'); if (!el) return;
     el.className = 'u-simpan pill s-' + s;
@@ -879,7 +892,7 @@
     if (sinkronJalan || !S || S.status !== 'mengerjakan') return;
     sinkronJalan = true;
     setStatus('kirim');
-    var q = S.seq;
+    var q = S.seq, mulaiKirim = Date.now();
     API.panggil('sinkron', payload(), S.tiket, { timeout: 30000 }).then(function (r) {
       sinkronJalan = false;
       if (!S || S.status !== 'mengerjakan') return;
@@ -894,6 +907,7 @@
         simpan();
         setStatus('ok');
         jadwalSinkron(intervalAcak());
+        if (S.keluarT && S.keluarT >= mulaiKirim) laporKeluarSegera(3000);   // keluar halaman terjadi saat kiriman berjalan
       } else if (r.kode === 'PINDAH' || r.kode === 'TIKET') {
         blokir(r.kode, r.pesan);
       } else {
@@ -1259,12 +1273,15 @@
     // F-10: catat setiap kali siswa meninggalkan halaman ujian
     document.addEventListener('visibilitychange', function () {
       if (!S || S.status !== 'mengerjakan') return;
-      if (document.visibilityState === 'hidden') { S.keluar++; S.seq++; S.keluarBaru = true; S.keluarT = Date.now(); simpan(); }
-      else {
+      if (document.visibilityState === 'hidden') {
+        S.keluar++; S.seq++; S.keluarBaru = true; S.keluarT = Date.now(); simpan();
+        laporKeluarSegera(2000);   // dikirim sementara siswa masih di luar (bila perangkat masih menjalankan halaman di latar)
+      } else {
         tick();
         jagaLayar();
         if (S.keluarBaru) {
           S.keluarBaru = false; simpan();
+          if (!S.kirimTerakhir || S.kirimTerakhir < S.keluarT) laporKeluarSegera(4000);   // belum terlapor: kirim segera
           if (perluKunci()) tampilKunci();
           else toast('Anda meninggalkan halaman ujian. Kejadian ini dicatat dan terlihat oleh pengawas.', 'warn', 6000);
         }

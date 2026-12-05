@@ -23,7 +23,7 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.4';
+  var VERSI_TAMPILAN = '1.2.5';
   // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
   (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
@@ -55,6 +55,9 @@
   // v1.2.4: data HANYA_MEMORI juga disimpan di sessionStorage tab ini, sehingga muat ulang (F5) tidak menunggu server.
   // sessionStorage hilang saat tab/browser ditutup dan dihapus saat keluar, jadi tidak tertinggal di komputer bersama.
   var _inflight = {}, _cepat = {};
+  // Kunci panggilan yang sedang berjalan memuat peran aktif (v1.2.5): setelah ganti peran, halaman tidak menumpang
+  // panggilan milik peran sebelumnya (cakupan data berbeda).
+  function kunciJalan(aksi, data) { return aksi + '|' + P.peran + '|' + JSON.stringify(data || {}); }
   function kunciCepat(aksi, data) { return 'cbt_c_' + (P.pengguna ? P.pengguna.id : '') + '_' + P.peran + '_' + aksi + '_' + JSON.stringify(data || {}); }
   function ambilCepat(k) {
     if (_cepat[k]) return _cepat[k];
@@ -92,6 +95,8 @@
 
   // Pramuat: daftar untuk semua menu peran ini diambil dalam SATU panggilan setelah masuk dan setelah
   // setiap perubahan data, sehingga membuka menu tidak perlu menunggu server.
+  API.peranAktif = function () { return P.token ? P.peran : ''; };
+
   var PRAMUAT = {
     admin: ['dataSekolah', 'daftarUjian', 'pengaturan', 'rekapSekolah', 'daftarArsip'],
     guru: ['bankSoal', 'daftarPaket', 'daftarUjian', 'rekapSekolah'],
@@ -105,7 +110,7 @@
   function adaCepat(a) { return !!ambilCepat(kunciCepat(a, {})); }
   function pramuat() {
     if (!P.token || !P.peran || _pramuatJalan) return;
-    var daftar = (PRAMUAT[P.peran] || []).filter(function (a) { return !adaCepat(a) && !_inflight[a + '|{}']; });
+    var daftar = (PRAMUAT[P.peran] || []).filter(function (a) { return !adaCepat(a) && !_inflight[kunciJalan(a, {})]; });
     if (!daftar.length) return;
     _pramuatJalan = true;
     var token = P.token, pengguna = P.pengguna && P.pengguna.id, peran = P.peran;
@@ -127,7 +132,7 @@
    */
   function tumpangkan(daftar, p) {
     daftar.forEach(function (a) {
-      var k = a + '|{}';
+      var k = kunciJalan(a, {});
       var q = p.then(function (x) {
         if (_inflight[k] === q) delete _inflight[k];
         var h = (x.hasil || []).filter(function (y) { return y.a === a; })[0];
@@ -158,15 +163,18 @@
   }
 
   function panggil(aksi, data, opsi) {
-    var cepat = BACA_CEPAT[aksi] && !(opsi && opsi.segar);
+    // opsi.segar (v1.2.5): selalu ambil dari server (tidak memakai simpanan maupun panggilan yang sedang berjalan),
+    // lalu hasilnya tetap disimpan agar halaman lain ikut terbarui. Dipakai saat daftar harus pasti terbaru (mis. paket di form jadwal).
+    var segar = !!(opsi && opsi.segar);
+    var cepat = BACA_CEPAT[aksi];
     // Beberapa aksi baca-saja punya mode tulis (alat admin, arsipkan, impor versi lama): mode tulis mengosongkan simpanan
     var tulis = (aksi === 'alatAdmin' && (data || {}).aksi !== 'info') || (aksi === 'arsipkan' && !(data || {}).pindai) || (aksi === 'imporVersiLama' && (data || {}).tulis);
     var baca = !tulis && (cepat || BACA_LAIN.test(aksi) || aksi === 'aturToken');
-    var k = aksi + '|' + JSON.stringify(data || {});
+    var k = kunciJalan(aksi, data);
     if (/^(bootstrap|statusRuang|ringkasanHariIni)$/.test(aksi) && _inflight[k]) return _inflight[k]; // permintaan kembar menumpang
-    var kc = cepat ? kunciCepat(aksi, data) : '', ada = cepat ? ambilCepat(kc) : null, hal = location.hash;
+    var kc = cepat ? kunciCepat(aksi, data) : '', ada = cepat && !segar ? ambilCepat(kc) : null, hal = location.hash;
     if (ada && ada._t && Date.now() - ada._t < 120000 && ada._t > basiSejak()) return Promise.resolve(ada);  // baru diambil (<2 menit) dan belum basi: tanpa ke server
-    if (cepat && _inflight[k]) {
+    if (cepat && !segar && _inflight[k]) {
       // Sedang diambil (oleh halaman lain, pramuat, atau boot): menumpang. Bila sudah ada simpanan, tampilkan dulu
       // lalu segarkan halaman otomatis begitu data baru tiba dan isinya berbeda.
       var bersama = _inflight[k];
@@ -175,7 +183,7 @@
       return Promise.resolve(ada);
     }
     var p = API.panggil(aksi, data, P.token, opsi).then(function (r) {
-      delete _inflight[k];
+      if (_inflight[k] === p) delete _inflight[k];
       if (r.tk) { P.token = r.tk; simpanSesi(); }
       statusServer(r);
       if (!r.ok && r.kode === 'SESI_STAF') keluarLokal('Sesi berakhir karena lama tidak aktif. Silakan masuk lagi.');
@@ -478,7 +486,7 @@
     // beranda + daftar ringan diminta dulu agar cepat tampil, daftar lain menyusul lewat pramuat bersamaan (v1.2.4).
     var pertama = !P.boot, bs = basiSejak();
     var minta = ((pertama ? PRAMUAT_MASUK : PRAMUAT)[P.peran] || []).filter(function (a) {
-      if (_inflight[a + '|{}']) return false;
+      if (_inflight[kunciJalan(a, {})]) return false;
       var x = ambilCepat(kunciCepat(a, {}));
       return !x || !x._t || Date.now() - x._t > 120000 || x._t <= bs;
     });
@@ -605,17 +613,21 @@
 
   function judul(t, remah) { $('judul-halaman').textContent = t; $('remah').textContent = remah || 'Panel Staf · ' + (LABEL_PERAN[P.peran] || ''); document.title = t + ' · Digital CBT'; }
 
-  // Polling adaptif
-  function mulaiPoll(fn) {
+  // Polling adaptif: tiap 30 detik; tiap 15 detik bila cepat() benar (v1.2.5: Panel Pengawas saat sesi berjalan,
+  // agar siswa yang keluar halaman cepat terlihat). Diam > 5 menit: separuh frekuensi.
+  function mulaiPoll(fn, cepat) {
     berhentiPoll();
     var n = 0;
     P.timer = setInterval(function () {
       if (document.visibilityState !== 'visible') return;
       n++;
-      if (Date.now() - P.interaksi > 5 * 60e3 && n % 2) return; // diam > 5 menit: tiap 60 detik
+      var langkah = cepat && cepat() ? 1 : 2;
+      if (Date.now() - P.interaksi > 5 * 60e3) langkah *= 2;
+      if (n % langkah) return;
       fn();
-    }, 30000);
+    }, 15000);
   }
+  function pantauCepat() { var d = P.pantau && P.pantau.data; return !!(d && d.sesi && d.sesi.status === 'Token aktif'); }
   function berhentiPoll() { if (P.timer) clearInterval(P.timer); P.timer = null; }
 
   // =========================================================================
@@ -761,7 +773,7 @@
     var lama = _pantauTerakhir[id];
     if (lama && Date.now() - lama.diterima < 10 * 60e3) { P.pantau.data = lama.data; P.pantau.diterima = lama.diterima; P.pantau.lama = true; renderPantau(); }
     muatStatus();
-    mulaiPoll(muatStatus);
+    mulaiPoll(muatStatus, pantauCepat);
   }
 
   var _pantauTerakhir = {};
@@ -785,7 +797,7 @@
     var d = P.pantau.data, s = d.sesi;
     $('p-info').innerHTML = '<h2>' + esc(s.ruang) + ' <span class="muted" style="font-weight:500;font-size:15px">' + jam(s.mulai) + '–' + jam(s.selesai) + ' · ' + esc(s.mapel) + ' · ' + esc(s.nama_ujian) + '</span> ' +
       pillSesi(s.status, !!s.token) + '</h2><span class="segar">' + (P.pantau.lama ? '<span class="putar"></span>Data pukul ' + jamDetik(P.pantau.diterima) + ' · memperbarui…' :
-      ikon('refresh', 'ic-sm') + 'Diperbarui ' + jamDetik(P.pantau.diterima || Date.now()) + ' · otomatis tiap 30 detik') + '</span>';
+      ikon('refresh', 'ic-sm') + 'Diperbarui ' + jamDetik(P.pantau.diterima || Date.now()) + ' · otomatis tiap ' + (pantauCepat() ? 15 : 30) + ' detik') + '</span>';
     renderToken(); renderRekap(); renderMatriks(); renderDetail(); renderBawah();
   }
 
@@ -1041,6 +1053,8 @@
     });
     $('pilih-peran').addEventListener('change', function () {
       P.peran = this.value; simpanSesi();
+      // v1.2.5: modul membuang data yang diingat di memori (cakupan mapel/rombel berbeda per peran)
+      try { document.dispatchEvent(new CustomEvent('cbt:ganti-peran', { detail: { peran: P.peran } })); } catch (e) { /* abaikan */ }
       location.hash = '#/beranda';
       masukPanel();
     });
@@ -1115,8 +1129,9 @@
   var _data = {};
   function muat(kunci, aksi, d, render, opsi) {
     opsi = opsi || {};
-    var kp = 'cbt_d_' + P.pengguna.id + '_' + kunci;
-    var ada = _data[kunci];
+    // v1.2.5: simpanan per peran (akun admin+guru tidak melihat daftar milik peran lain sesaat sebelum data baru tiba)
+    var kd = kunci + '@' + P.peran, kp = 'cbt_d_' + P.pengguna.id + '_' + kd;
+    var ada = _data[kd];
     if (HANYA_MEMORI[aksi]) opsi.simpan = false;
     if (!ada && opsi.simpan !== false) { try { ada = JSON.parse(localStorage.getItem(kp) || 'null'); } catch (e) { ada = null; } }
     if (ada) render(ada, true);
@@ -1124,7 +1139,7 @@
     return panggil(aksi, d || {}).then(function (r) {
       if (!r.ok) { if (!ada) render(null, false, r); else if (r.kode !== 'SESI_STAF') toast(r.pesan || 'Gagal memuat data.', 'warn'); return null; }
       var baru = JSON.stringify(r.data) !== JSON.stringify(ada);
-      _data[kunci] = r.data;
+      _data[kd] = r.data;
       if (opsi.simpan !== false) { try { localStorage.setItem(kp, JSON.stringify(r.data)); } catch (e) { /* penuh: cukup di memori */ } }
       if (baru || !ada) render(r.data, false);
       return r.data;
@@ -1143,9 +1158,31 @@
     if (judulDok) document.title = judulDok;
     var gambar = w.querySelectorAll('img');
     var tunggu = Array.prototype.map.call(gambar, function (im) { return im.complete ? Promise.resolve() : new Promise(function (ok) { im.onload = im.onerror = ok; }); });
+    if (document.fonts && document.fonts.ready) tunggu.push(document.fonts.ready);
     Promise.all(tunggu).then(function () {
+      pasHalaman(w);
       setTimeout(function () { window.print(); document.title = lama; }, 60);
     });
+  }
+
+  /**
+   * v1.2.5: dokumen bertanda data-satu="z" yang sedikit melebihi satu halaman A4 dirapatkan (zoom) agar muat satu
+   * halaman, paling kecil sebesar z (mis. 0.82). Tinggi diukur di perangkat ini dengan huruf yang sama seperti saat
+   * mencetak, jadi tetap tepat di HP yang tidak punya Times New Roman. Dokumen yang jauh lebih panjang dibiarkan
+   * berlanjut ke halaman berikutnya seperti biasa (tabel panjang tetap terbaca, kepala tabel berulang).
+   */
+  var MM = 96 / 25.4, TINGGI_ISI_A4 = 297 - 14 - 14 - 4;   // margin @page 14 mm atas/bawah, cadangan 4 mm
+  function pasHalaman(w) {
+    var hal = w.querySelectorAll('.halaman[data-satu]');
+    if (!hal.length) return;
+    w.classList.add('ukur-cetak');
+    Array.prototype.forEach.call(hal, function (h) {
+      h.style.zoom = '';
+      var tinggi = h.getBoundingClientRect().height / MM, min = Number(h.getAttribute('data-satu')) || 0.85;
+      if (tinggi > TINGGI_ISI_A4 && tinggi * min <= TINGGI_ISI_A4) h.style.zoom = (TINGGI_ISI_A4 / tinggi).toFixed(3);
+      h.setAttribute('data-tinggi', Math.round(tinggi));
+    });
+    w.classList.remove('ukur-cetak');
   }
 
   function tanggal(ms) { return ms ? new Date(ms).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-'; }

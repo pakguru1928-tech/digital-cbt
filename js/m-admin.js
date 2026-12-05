@@ -6,6 +6,7 @@
   var PN = window.PANEL, $ = PN.$, esc = PN.esc, ikon = PN.ikon;
   var JENIS_UJIAN = ['Ulangan Harian', 'UTS', 'UAS', 'PTS', 'PAS', 'PAT', 'Susulan', 'Remedial', 'Lainnya'];
   var A = { ds: null, ujian: null, cari: '', rombel: '', status: 'aktif', hal: 0, pilih: {}, pilihStaf: {}, lihatSandi: false };
+  document.addEventListener('cbt:ganti-peran', function () { A.ds = null; A.ujian = null; A.cari = ''; A.rombel = ''; A.hal = 0; A.pilih = {}; A.pilihStaf = {}; });
   var admin = function () { return PN.P.peran === 'admin'; };
 
   function muatSekolah(segar) {
@@ -15,6 +16,23 @@
   function muatUjian(segar) {
     if (A.ujian && !segar) return Promise.resolve(A.ujian);
     return PN.panggil('daftarUjian', {}).then(function (r) { if (!r.ok) throw new Error(r.pesan); A.ujian = r.data; return A.ujian; });
+  }
+  // v1.2.5: daftar paket di form jadwal selalu dicek ke server di latar, sehingga paket yang baru dibuat/dikunci guru
+  // langsung muncul (perangkat admin dan guru bisa berbeda). Form tampil seketika; pilihan paket diperbarui tanpa mengganggu isian.
+  function segarkanPilihanPaket(pilih) {
+    return PN.panggil('daftarUjian', {}, { segar: true }).then(function (r) {
+      var el = $('je-paket');
+      if (!r.ok || !el) return;
+      A.ujian = r.data;
+      var nilai = el.value || pilih || '';
+      el.innerHTML = opsiPaket(r.data.paket, nilai);
+      el.value = nilai;
+    });
+  }
+  function opsiPaket(daftar, pilih) {
+    return '<option value="">Pilih paket…</option>' + daftar.map(function (p) {
+      return '<option value="' + esc(p.id) + '"' + (pilih === p.id ? ' selected' : '') + '>' + esc(p.nama) + ' (' + p.jumlah_soal + ' soal' + (p.status === 'Dikunci' ? '' : ', DRAF') + ')</option>';
+    }).join('');
   }
   function galatHalaman(e) { PN.konten().innerHTML = '<section class="kartu-blok"><div class="kosong-isi">' + ikon('alert') + '<p><b>' + esc(e.message || e) + '</b></p></div></section>'; }
   function tanggalInput(ms) { var d = new Date(ms); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
@@ -549,7 +567,7 @@
           (adaNonaktif ? '<td class="tengah">' + (u.status === 'nonaktif' ? 'Nonaktif' : 'Aktif') + '</td>' : '') + '</tr>';
       }).join('');
       var nGuru = daftar.filter(function (u) { return u.peran.indexOf('guru') > -1; }).length;
-      PN.cetak('<div class="halaman">' + kopSekolah(sek) + judulDok('DAFTAR GURU DAN STAF', [sek.tahun ? 'TAHUN PELAJARAN ' + sek.tahun : '']) +
+      PN.cetak('<div class="halaman" data-satu="0.82">' + kopSekolah(sek) + judulDok('DAFTAR GURU DAN STAF', [sek.tahun ? 'TAHUN PELAJARAN ' + sek.tahun : '']) +
         '<table class="tabel-dok"><thead><tr><th style="width:9mm">No</th><th>Nama / NIP</th><th style="width:30mm">Peran</th><th>Mata Pelajaran dan Rombel yang Diampu</th>' +
         (opsi.username ? '<th style="width:30mm">Username</th>' : '') + (adaNonaktif ? '<th style="width:19mm">Status</th>' : '') + '</tr></thead><tbody>' + isi + '</tbody></table>' +
         '<table class="tanpa-garis rekap-dok"><tr><td>Jumlah</td><td>:</td><td>' + daftar.length + ' orang (' + nGuru + ' guru)</td></tr></table>' +
@@ -882,7 +900,7 @@
   function editorJadwal(id) {
     PN.judul(id ? 'Ubah Jadwal' : 'Buat Jadwal', 'Jadwal Ujian');
     PN.konten().innerHTML = '<p><a class="btn btn-ghost btn-sm" href="#/jadwal">' + ikon('arrow-l', 'ic-sm') + 'Kembali</a></p><div id="je-isi"><div class="kerangka-muat"></div></div>';
-    Promise.all([muatSekolah(), muatUjian(true)]).then(function () {
+    Promise.all([muatSekolah(), muatUjian()]).then(function () {
       var ds = A.ds, U = A.ujian;
       var lama = id ? U.ujian.filter(function (u) { return u.id === id; })[0] : null;
       if (id && !lama) throw new Error('Ujian tidak ditemukan.');
@@ -897,7 +915,7 @@
       el.innerHTML = '<section class="kartu-blok" style="padding:20px"><h2 style="font-size:17px;margin-bottom:14px">1. Ujian</h2><div class="grid-form">' +
         '<label class="field lebar-penuh"><span class="label">Nama ujian</span><input class="input" id="je-nama" value="' + esc(J.nama) + '" placeholder="PAS Ganjil IPS VIII"></label>' +
         '<label class="field"><span class="label">Jenis</span><select class="input" id="je-jenis">' + JENIS_UJIAN.map(function (j) { return '<option' + (J.jenis === j ? ' selected' : '') + '>' + j + '</option>'; }).join('') + '</select></label>' +
-        '<label class="field"><span class="label">Paket soal</span><select class="input" id="je-paket"><option value="">Pilih paket…</option>' + U.paket.map(function (p) { return '<option value="' + esc(p.id) + '"' + (J.id_paket === p.id ? ' selected' : '') + '>' + esc(p.nama) + ' (' + p.jumlah_soal + ' soal' + (p.status === 'Dikunci' ? '' : ', DRAF') + ')</option>'; }).join('') + '</select></label>' +
+        '<label class="field"><span class="label">Paket soal</span><select class="input" id="je-paket">' + opsiPaket(U.paket, J.id_paket) + '</select></label>' +
         '<label class="field"><span class="label">Durasi (menit)</span><input class="input" type="number" min="5" max="300" id="je-durasi" value="' + J.durasi_menit + '"></label>' +
         '<label class="field" id="je-induk-f"><span class="label">Ujian induk</span><select class="input" id="je-induk"><option value="">-</option>' + U.ujian.filter(function (u) { return u.id !== J.id && ['Susulan', 'Remedial'].indexOf(u.jenis) < 0; }).map(function (u) { return '<option value="' + esc(u.id) + '"' + (J.id_ujian_induk === u.id ? ' selected' : '') + '>' + esc(u.nama) + '</option>'; }).join('') + '</select></label>' +
         '</div></section>' +
@@ -910,6 +928,7 @@
         '<button class="btn btn-secondary" id="je-bagi">' + ikon('users', 'ic-sm') + 'Bagi otomatis</button></section>' +
         '<section class="kartu-blok"><div class="kartu-blok-kepala"><div><h2>3. Sesi</h2><p id="je-ringkas"></p></div></div><div id="je-sesi"></div></section>' +
         '<div class="bilah-simpan"><span class="teks" id="je-status"></span><button class="btn btn-primary" id="je-simpan">' + ikon('check', 'ic-sm') + 'Simpan jadwal</button></div>';
+      segarkanPilihanPaket(J.id_paket);
       var pilihan = {}; // id peserta → true (mode susulan/remedial)
       function renderPilihPeserta() {
         var jenis = $('je-jenis').value, khusus = jenis === 'Susulan' || jenis === 'Remedial';
@@ -1139,7 +1158,7 @@
   }
 
   function htmlHadir(sek, s, peserta) {
-    return '<div class="halaman">' + kopSekolah(sek) + judulDok('DAFTAR HADIR PESERTA', [String(s.nama_ujian || '').toUpperCase(), barisTahun(s.nama_ujian, sek)]) +
+    return '<div class="halaman" data-satu="0.86">' + kopSekolah(sek) + judulDok('DAFTAR HADIR PESERTA', [String(s.nama_ujian || '').toUpperCase(), barisTahun(s.nama_ujian, sek)]) +
       '<table class="tanpa-garis identitas-dok"><tr><td>Mata Pelajaran</td><td>:</td><td>' + esc(s.mapel || '-') + '</td><td>Ruang</td><td>:</td><td>' + esc(s.ruang) + '</td></tr>' +
       '<tr><td>Hari, Tanggal</td><td>:</td><td>' + PN.tanggalPanjang(s.mulai) + '</td><td>Waktu</td><td>:</td><td>' + PN.jam(s.mulai) + ' – ' + PN.jam(s.selesai) + ' ' + zonaWaktu() + '</td></tr>' +
       '<tr><td>Kelas</td><td>:</td><td>' + esc(daftarRombel(peserta)) + '</td><td>Jumlah</td><td>:</td><td>' + peserta.length + ' peserta</td></tr></table>' +
@@ -1148,8 +1167,8 @@
         var no = i + 1, kiri = no % 2 ? no + '. ……………' : '', kanan = no % 2 ? '' : no + '. ……………';
         return '<tr><td class="tengah">' + no + '</td><td>' + esc(p.nis) + '</td><td>' + esc(p.nama) + '</td><td class="tengah">' + esc(p.rombel) + '</td><td class="ttd-sel">' + kiri + '</td><td class="ttd-sel">' + kanan + '</td><td></td></tr>';
       }).join('') + '</tbody></table>' +
-      '<table class="tanpa-garis rekap-dok"><tr><td>Jumlah peserta seharusnya</td><td>:</td><td>' + peserta.length + ' orang</td></tr><tr><td>Jumlah peserta hadir</td><td>:</td><td>………… orang</td></tr><tr><td>Jumlah peserta tidak hadir</td><td>:</td><td>………… orang</td></tr></table>' +
-      ttd([null, { atas: esc(tempatTtd(sek)) + ', ' + tanggalId(s.mulai), jabatan: 'Pengawas', nama: s.pengawas, nip: s.nip_pengawas }]) + '</div>';
+      '<div class="penutup-dok"><table class="tanpa-garis rekap-dok"><tr><td>Jumlah peserta seharusnya</td><td>:</td><td>' + peserta.length + ' orang</td></tr><tr><td>Jumlah peserta hadir</td><td>:</td><td>………… orang</td></tr><tr><td>Jumlah peserta tidak hadir</td><td>:</td><td>………… orang</td></tr></table>' +
+      ttd([null, { atas: esc(tempatTtd(sek)) + ', ' + tanggalId(s.mulai), jabatan: 'Pengawas', nama: s.pengawas, nip: s.nip_pengawas }]) + '</div></div>';
   }
 
   function cetakHadir(idSesi) {
@@ -1178,8 +1197,8 @@
         return '<tr>' + (awal ? '<td class="tengah" rowspan="' + jumlahHari[b.hari] + '">' + no + '</td><td rowspan="' + jumlahHari[b.hari] + '">' + PN.tanggalPanjang(b.s.mulai) + '</td>' : '') +
           '<td class="tengah" style="white-space:nowrap">' + PN.jam(b.s.mulai) + ' – ' + PN.jam(b.s.selesai) + '</td><td>' + esc(b.u.mapel || b.u.nama) + '</td><td>' + esc(kelas) + '</td><td>' + esc(b.s.ruang) + '</td><td>' + esc(b.s.pengawas || '-') + '</td><td class="ttd-sel"></td></tr>';
       }).join('');
-      PN.cetak('<div class="halaman">' + kopSekolah(sek) + judulDok('JADWAL PENGAWAS UJIAN', [judul, barisTahun(judul, sek, sek.semester ? ' · SEMESTER ' + String(sek.semester).toUpperCase() : '')]) +
-        '<table class="tabel-dok"><thead><tr><th style="width:9mm">No</th><th style="width:34mm">Hari, Tanggal</th><th style="width:27mm">Waktu (' + zonaWaktu() + ')</th><th>Mata Pelajaran</th><th style="width:24mm">Kelas</th><th style="width:22mm">Ruang</th><th>Pengawas</th><th style="width:16mm">Paraf</th></tr></thead><tbody>' + isi + '</tbody></table>' +
+      PN.cetak('<div class="halaman" data-satu="0.82">' + kopSekolah(sek) + judulDok('JADWAL PENGAWAS UJIAN', [judul, barisTahun(judul, sek, sek.semester ? ' · SEMESTER ' + String(sek.semester).toUpperCase() : '')]) +
+        '<table class="tabel-dok"><thead><tr><th style="width:8mm">No</th><th style="width:27mm">Hari, Tanggal</th><th>Waktu (' + zonaWaktu() + ')</th><th>Mata Pelajaran</th><th>Kelas</th><th>Ruang</th><th>Pengawas</th><th style="width:14mm">Paraf</th></tr></thead><tbody>' + isi + '</tbody></table>' +
         ttd([null, { atas: esc(tempatTtd(sek)) + ', ' + tanggalId(), jabatan: 'Kepala Sekolah', nama: sek.kepsek, nip: sek.nip_kepsek }]) + '</div>', 'Jadwal Pengawas');
     });
   }
@@ -1190,7 +1209,7 @@
     var hadir = peserta.filter(function (p) { return p.kehadiran === 'Hadir'; }), tidak = peserta.filter(function (p) { return p.kehadiran === 'Tidak hadir'; });
     var isiJumlah = !kosong && s.status === 'Ditutup';
     var titik = '<div class="garis-isi"></div><div class="garis-isi"></div><div class="garis-isi"></div><div class="garis-isi"></div>';
-    return '<div class="halaman berita">' + kopSekolah(sek) + judulDok('BERITA ACARA PELAKSANAAN', [String(s.nama_ujian || '').toUpperCase(), barisTahun(s.nama_ujian, sek)]) +
+    return '<div class="halaman berita" data-satu="0.78">' + kopSekolah(sek) + judulDok('BERITA ACARA PELAKSANAAN', [String(s.nama_ujian || '').toUpperCase(), barisTahun(s.nama_ujian, sek)]) +
       '<p class="paragraf-dok">Pada hari ini <b>' + hari + '</b> tanggal <b>' + terbilang(d.getDate()) + '</b> bulan <b>' + bulan + '</b> tahun <b>' + terbilang(d.getFullYear()) + '</b>, di ' + esc(sek.nama || '') +
       ' telah diselenggarakan ' + esc(s.nama_ujian || '') + ' berbasis komputer (CBT) untuk mata pelajaran <b>' + esc(s.mapel || '-') + '</b>, dari pukul ' + PN.jam(s.mulai) + ' sampai dengan pukul ' + PN.jam(s.selesai) + ' ' + zonaWaktu() + '.</p>' +
       '<table class="tanpa-garis data-dok">' +
@@ -1203,7 +1222,7 @@
       '<tr><td></td><td>Jumlah peserta tidak hadir</td><td>:</td><td>' + (isiJumlah ? tidak.length : '…………') + ' orang</td></tr>' +
       '<tr><td></td><td>Nama peserta tidak hadir</td><td>:</td><td>' + (isiJumlah ? (tidak.length ? tidak.map(function (p) { return esc(p.nama) + ' (' + esc(p.rombel) + ')'; }).join(', ') : '-') : '……………………………………………………………') + '</td></tr>' +
       '<tr><td class="no-dok">2.</td><td colspan="3">Catatan selama pelaksanaan ujian:</td></tr>' +
-      '<tr><td></td><td colspan="3"><div class="kotak-catatan">' + (catatan ? esc(catatan) : titik) + '</div></td></tr></table>' +
+      '<tr><td></td><td colspan="3"><div class="kotak-catatan' + (catatan ? ' berisi' : '') + '">' + (catatan ? esc(catatan) : titik) + '</div></td></tr></table>' +
       '<p class="paragraf-dok">Demikian berita acara ini dibuat dengan sesungguhnya untuk dapat dipergunakan sebagaimana mestinya.</p>' +
       '<p style="margin:4mm 0 2mm">Yang membuat berita acara:</p>' +
       '<table class="tabel-dok"><thead><tr><th style="width:9mm">No</th><th style="width:32mm">Jabatan</th><th>Nama</th><th style="width:44mm">NIP</th><th style="width:40mm">Tanda Tangan</th></tr></thead><tbody>' +
@@ -1424,16 +1443,22 @@
         [['Ujian', j.Ujian], ['Sesi', j.Sesi], ['Daftar peserta sesi', j.PesertaSesi], ['Nilai', j.Nilai], ['Nilai esai', j.KoreksiEsai], ['Analisis butir', j.AnalisisButir], ['Log aktivitas semester ini', j.LogAudit]].map(function (x) {
           return '<li><span>' + x[0] + '</span><b class="tnum">' + x[1] + ' baris</b></li>';
         }).join('') + '</ul>' +
-        '<div class="alert alert-info" style="margin-top:14px">' + ikon('info') + '<span>Bank soal, paket, peserta, guru, dan pengaturan <b>tidak</b> ikut diarsipkan. Setelah diarsipkan, nilai semester ini tidak lagi tampil di beranda siswa, tetapi tetap bisa diunduh dari arsip.</span></div>' +
+        (d.paket && d.paket.length ? '<div class="kotak-paket-arsip" style="margin-top:14px"><p class="label">Paket ujian yang hanya dipakai semester ini (' + d.paket.length + ')</p>' +
+          '<p class="kecil abu">' + d.paket.slice(0, 6).map(function (p) { return esc(p.nama); }).join(', ') + (d.paket.length > 6 ? ', dan ' + (d.paket.length - 6) + ' lainnya' : '') + '</p>' +
+          '<label class="sakelar" style="margin-top:6px"><input type="checkbox" id="ar-hapus-paket" checked><i></i><span>Hapus juga paket-paket ini</span></label>' +
+          '<p class="kecil abu" style="margin-top:4px">Salinan soalnya tetap tersimpan di file arsip. Bila tidak dicentang, paket dikembalikan ke <b>Draf</b> agar bisa dikunci ulang saat dipakai lagi.</p></div>' : '') +
+        '<div class="alert alert-info" style="margin-top:14px">' + ikon('info') + '<span>Bank soal, peserta, guru, dan pengaturan <b>tidak</b> ikut diarsipkan. Soal di bank soal tetap ada untuk dipakai lagi; guru bisa menghapusnya sendiri dari menu Bank Soal. Setelah diarsipkan, nilai semester ini tidak lagi tampil di beranda siswa, tetapi tetap bisa diunduh dari arsip.</span></div>' +
         (d.belum.length ? '<div class="alert alert-warn" style="margin-top:10px">' + ikon('alert') + '<span>' + d.belum.length + ' ujian lain di semester ini belum siap dan tidak ikut diarsipkan sekarang.</span></div>' : '') +
         '</div><div class="modal-kaki"><button class="btn btn-secondary" data-batal>Batal</button><button class="btn btn-primary" data-ok>' + ikon('archive', 'ic-sm') + 'Arsipkan</button></div>', 'lebar');
       $('modal-isi').onclick = function (e) {
         if (e.target.closest('[data-batal]')) { PN.tutupModal(); return; }
         var ok = e.target.closest('[data-ok]'); if (!ok) return;
+        var cekPaket = $('ar-hapus-paket');
         ok.disabled = true; ok.innerHTML = '<span class="putar"></span>Mengarsipkan… (bisa 1–3 menit)';
-        PN.panggil('arsipkan', { periode: kunci }, { timeout: 330000 }).then(function (x) {
+        PN.panggil('arsipkan', { periode: kunci, hapusPaket: !!(cekPaket && cekPaket.checked) }, { timeout: 330000 }).then(function (x) {
           if (!x.ok) { ok.disabled = false; ok.innerHTML = ikon('archive', 'ic-sm') + 'Arsipkan'; PN.toast(x.pesan, 'danger', 8000); return; }
-          PN.modal('<div class="modal-kepala"><h2>Arsip ' + esc(x.data.label) + ' selesai</h2><p>' + x.data.jumlah.Ujian + ' ujian dan ' + x.data.jumlah.Nilai + ' nilai dipindahkan ke arsip.</p></div>' +
+          PN.modal('<div class="modal-kepala"><h2>Arsip ' + esc(x.data.label) + ' selesai</h2><p>' + x.data.jumlah.Ujian + ' ujian dan ' + x.data.jumlah.Nilai + ' nilai dipindahkan ke arsip.' +
+            (x.data.paket ? ' ' + x.data.paket + ' paket ' + (x.data.paketDihapus ? 'dihapus' : 'dikembalikan ke Draf') + '.' : '') + '</p></div>' +
             '<div class="modal-kaki"><a class="btn btn-secondary" href="' + esc(x.data.url) + '" target="_blank" rel="noopener">Buka arsip</a><button class="btn btn-primary" data-tutup>Selesai</button></div>');
           $('modal-isi').onclick = function (ev) { if (ev.target.closest('[data-tutup]')) PN.tutupModal(); };
           PN.segarkanBoot(); muatArsip();
