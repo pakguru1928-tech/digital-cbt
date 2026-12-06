@@ -19,16 +19,42 @@
   }
   // v1.2.5: daftar paket di form jadwal selalu dicek ke server di latar, sehingga paket yang baru dibuat/dikunci guru
   // langsung muncul (perangkat admin dan guru bisa berbeda). Form tampil seketika; pilihan paket diperbarui tanpa mengganggu isian.
-  function segarkanPilihanPaket(pilih) {
+  // v1.2.7: sekaligus memastikan jadwal yang sedang diubah masih ada di server. Daftar di tab/perangkat lain bisa
+  // masih menyimpan jadwal yang sudah dihapus; tanpa pemeriksaan ini guru baru tahu setelah mengisi form dan menyimpan.
+  function segarkanPilihanPaket(pilih, idCek) {
     return PN.panggil('daftarUjian', {}, { segar: true }).then(function (r) {
       var el = $('je-paket');
       if (!r.ok || !el) return;
-      A.ujian = r.data;
+      A.ujian = r.data; A.jadwalT = Date.now();
+      if (idCek && A.edit === idCek && !r.data.ujian.some(function (u) { return u.id === idCek; })) { jadwalHilang(); return; }
       var nilai = el.value || pilih || '';
       el.innerHTML = opsiPaket(r.data.paket, nilai);
       el.value = nilai;
     });
   }
+  /** Jadwal yang dibuka di editor sudah tidak ada di server (dihapus/diarsipkan dari tab atau perangkat lain). */
+  function jadwalHilang() {
+    var el = $('je-isi'); if (!el) return;
+    A.edit = null; A.ujian = null; PN.lupakan('ujian'); if (PN.buangDaftar) PN.buangDaftar('daftarUjian');
+    el.innerHTML = '<section class="kartu-blok"><div class="kosong-isi">' + ikon('alert') + '<p><b>Jadwal ini sudah tidak ada.</b></p>' +
+      '<p>Jadwal sudah dihapus atau diarsipkan, mungkin dari tab atau perangkat lain. Perubahan di halaman ini tidak disimpan.</p>' +
+      '<div class="baris-aksi" style="justify-content:center;margin-top:14px"><a class="btn btn-primary" href="#/jadwal">Kembali ke daftar jadwal</a>' +
+      '<a class="btn btn-secondary" href="#/jadwal/baru">Buat jadwal baru</a></div></div></section>';
+  }
+  // v1.2.7: kembali ke tab panel → daftar jadwal disegarkan dari server, dan jadwal yang sedang diubah diperiksa masih ada.
+  // Paling sering sekali per 15 detik; tidak berjalan di halaman lain.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || !API.peranAktif() || Date.now() - (A.jadwalT || 0) < 15000) return;
+    var daftar = $('jd-daftar'), edit = $('je-paket') && A.edit;
+    if (!daftar && !edit) return;
+    A.jadwalT = Date.now();
+    if (edit) { segarkanPilihanPaket($('je-paket').value, A.edit); return; }
+    var lama = A.ujian ? JSON.stringify(A.ujian.ujian) : '';
+    PN.panggil('daftarUjian', {}, { segar: true }).then(function (r) {
+      if (!r.ok || !$('jd-daftar') || JSON.stringify(r.data.ujian) === lama) return;
+      PN.lupakan('ujian'); A.ujian = r.data; halamanJadwal([]);
+    });
+  });
   function opsiPaket(daftar, pilih) {
     return '<option value="">Pilih paket…</option>' + daftar.map(function (p) {
       return '<option value="' + esc(p.id) + '"' + (pilih === p.id ? ' selected' : '') + '>' + esc(p.nama) + ' (' + p.jumlah_soal + ' soal' + (p.status === 'Dikunci' ? '' : ', DRAF') + ')</option>';
@@ -878,8 +904,10 @@
       var el = $('jd-daftar'); if (!el) return;
       if (!d) { el.innerHTML = '<div class="kosong-isi"><p>' + esc(g ? g.pesan : 'Gagal memuat.') + '</p></div>'; return; }
       A.ujian = d;
-      if (!d.ujian.length) { el.innerHTML = '<div class="kosong-isi">' + ikon('calendar') + '<p><b>Belum ada jadwal ujian.</b></p></div>'; return; }
-      el.innerHTML = '<div class="kartu-ujian-list">' + d.ujian.map(function (u) {
+      var hapusJalan = A.hapusJalan || {};
+      var tampil = d.ujian.filter(function (u) { return !hapusJalan[u.id]; });   // v1.2.7: sedang dihapus di latar
+      if (!tampil.length) { el.innerHTML = '<div class="kosong-isi">' + ikon('calendar') + '<p><b>Belum ada jadwal ujian.</b></p></div>'; return; }
+      el.innerHTML = '<div class="kartu-ujian-list">' + tampil.map(function (u) {
         var n = u.sesi.reduce(function (a, s) { return a + s.jumlah; }, 0), buka = u.sesi.some(function (s) { return s.status !== 'Belum dibuka'; });
         return '<div class="kartu-ujian"><div><h3>' + esc(u.nama) + ' ' + pillStatusUjian(u.status) + '</h3><p>' + esc(u.jenis) + ' · ' + esc(u.mapel || '-') + ' · paket ' + esc(u.nama_paket || '-') + (u.paket_dikunci ? '' : ' <span class="pill pill-warn">belum dikunci</span>') + '</p>' +
           '<p>' + PN.tanggal(u.tanggal) + ' · ' + u.durasi + ' menit · ' + u.sesi.length + ' sesi · ' + n + ' peserta' + (u.sesi.some(function (s) { return !s.pengawas_id; }) ? ' · <span style="color:var(--warn)">ada sesi tanpa pengawas</span>' : '') + '</p></div>' +
@@ -891,7 +919,22 @@
         var h = e.target.closest('[data-hapus]'); if (!h) return;
         PN.konfirmasi('Hapus jadwal ujian?', '<p>Sesi, pembagian peserta, dan file Rekaman Jawaban (masih kosong) ikut dihapus.</p>', 'Hapus', true).then(function (ya) {
           if (!ya) return;
-          PN.panggil('hapusUjian', { id: h.getAttribute('data-hapus') }).then(function (r) { if (!r.ok) { PN.toast(r.pesan, 'danger'); return; } PN.toast('Jadwal dihapus.', 'ok'); PN.lupakan('ujian'); A.ujian = null; halamanJadwal([]); PN.segarkanBoot(); });
+          // v1.2.7: kartu langsung hilang; server menghapus di latar. Bila server menolak, kartu kembali dengan pesannya.
+          var id = h.getAttribute('data-hapus'), kartu = h.closest('.kartu-ujian');
+          A.hapusJalan = A.hapusJalan || {}; A.hapusJalan[id] = 1;
+          if (kartu) kartu.remove();
+          if (!el.querySelector('.kartu-ujian')) el.innerHTML = '<div class="kosong-isi">' + ikon('calendar') + '<p><b>Belum ada jadwal ujian.</b></p></div>';
+          PN.panggil('hapusUjian', { id: id }).then(function (r) {
+            delete A.hapusJalan[id];
+            PN.lupakan('ujian'); A.ujian = null;
+            if (!r.ok && r.kode !== 'DATA') {
+              PN.toast('Jadwal belum terhapus: ' + (r.pesan || 'coba lagi.'), 'danger', 8000);
+              if ($('jd-daftar')) halamanJadwal([]);
+              return;
+            }
+            PN.toast('Jadwal dihapus.', 'ok');
+            PN.segarkanBoot();
+          });
         });
       };
     }, { simpan: false });
@@ -900,10 +943,17 @@
   function editorJadwal(id) {
     PN.judul(id ? 'Ubah Jadwal' : 'Buat Jadwal', 'Jadwal Ujian');
     PN.konten().innerHTML = '<p><a class="btn btn-ghost btn-sm" href="#/jadwal">' + ikon('arrow-l', 'ic-sm') + 'Kembali</a></p><div id="je-isi"><div class="kerangka-muat"></div></div>';
+    A.edit = id || null;
     Promise.all([muatSekolah(), muatUjian()]).then(function () {
+      // Tidak ada di daftar simpanan (mis. baru dibuat di perangkat lain): pastikan ke server sebelum menyatakan tidak ada
+      if (id && !A.ujian.ujian.some(function (u) { return u.id === id; })) {
+        return PN.panggil('daftarUjian', {}, { segar: true }).then(function (r) { if (!r.ok) throw new Error(r.pesan); A.ujian = r.data; A.jadwalT = Date.now(); });
+      }
+    }).then(function () {
+      if (A.edit !== (id || null) || !$('je-isi')) return;   // sudah pindah halaman
       var ds = A.ds, U = A.ujian;
       var lama = id ? U.ujian.filter(function (u) { return u.id === id; })[0] : null;
-      if (id && !lama) throw new Error('Ujian tidak ditemukan.');
+      if (id && !lama) { jadwalHilang(); return; }
       var aktif = ds.peserta.filter(function (p) { return p.status !== 'nonaktif'; });
       var pesertaPeta = {}; ds.peserta.forEach(function (p) { pesertaPeta[p.id] = p; });
       var J = lama ? { id: lama.id, nama: lama.nama, jenis: lama.jenis, id_paket: lama.id_paket, durasi_menit: lama.durasi, id_ujian_induk: lama.induk } :
@@ -928,7 +978,7 @@
         '<button class="btn btn-secondary" id="je-bagi">' + ikon('users', 'ic-sm') + 'Bagi otomatis</button></section>' +
         '<section class="kartu-blok"><div class="kartu-blok-kepala"><div><h2>3. Sesi</h2><p id="je-ringkas"></p></div></div><div id="je-sesi"></div></section>' +
         '<div class="bilah-simpan"><span class="teks" id="je-status"></span><button class="btn btn-primary" id="je-simpan">' + ikon('check', 'ic-sm') + 'Simpan jadwal</button></div>';
-      segarkanPilihanPaket(J.id_paket);
+      segarkanPilihanPaket(J.id_paket, J.id);
       var pilihan = {}; // id peserta → true (mode susulan/remedial)
       function renderPilihPeserta() {
         var jenis = $('je-jenis').value, khusus = jenis === 'Susulan' || jenis === 'Remedial';
@@ -1019,7 +1069,9 @@
         var b = $('je-simpan'); b.disabled = true; b.innerHTML = '<span class="putar"></span>Menyimpan & membuat file Rekaman…';
         PN.panggil('simpanUjian', d, { timeout: 300000 }).then(function (r) {
           b.disabled = false; b.innerHTML = ikon('check', 'ic-sm') + 'Simpan jadwal';
+          if (!r.ok && r.kode === 'DATA' && /^Ujian tidak ditemukan/.test(r.pesan || '') && J.id) { jadwalHilang(); return; }
           if (!r.ok) { PN.toast(r.pesan, 'danger', 8000); return; }
+          A.edit = null;
           PN.toast('Jadwal tersimpan: ' + r.data.sesi + ' sesi, ' + r.data.file_baru + ' file Rekaman dibuat.', 'ok', 6000);
           A.ujian = null; PN.lupakan('ujian'); PN.segarkanBoot();
           location.hash = '#/kesiapan/' + encodeURIComponent(r.data.id);
@@ -1049,7 +1101,8 @@
     el.hidden = false; el.innerHTML = '<div style="padding:20px"><div class="kerangka-muat"></div><p class="muted kecil">Memeriksa paket, menyusun paket siswa (F-35), dan menguji koneksi…</p></div>';
     b.disabled = true;
     var t0 = performance.now();
-    var ping = [0, 1, 2].reduce(function (p) { return p.then(function (arr) { var t = performance.now(); return API.panggil('ping', {}, '', { timeout: 20000 }).then(function (r) { arr.push(r.ok ? performance.now() - t : -1); return arr; }); }); }, Promise.resolve([]));
+    // v1.2.7: tiga ping dikirim bersamaan (dulu berurutan, sehingga cek selalu menunggu 3× waktu tempuh walau pemeriksaan server sudah selesai)
+    var ping = Promise.all([0, 1, 2].map(function () { var t = performance.now(); return API.panggil('ping', {}, '', { timeout: 20000 }).then(function (r) { return r.ok ? performance.now() - t : -1; }); }));
     Promise.all([PN.panggil('cekKesiapan', { id_ujian: id }, { timeout: 180000 }), ping]).then(function (r) {
       b.disabled = false;
       if (!r[0].ok) { el.innerHTML = '<div class="alert alert-danger" style="margin:16px">' + esc(r[0].pesan) + '</div>'; return; }

@@ -161,6 +161,15 @@
     // Daftar yang tidak dibuang dianggap basi: tetap tampil seketika, tetapi selalu diperbarui di latar pada kunjungan berikutnya
     if (dampak) { try { localStorage.setItem(KUNCI_BASI, String(Date.now())); } catch (e) { /* abaikan */ } }
   }
+  // v1.2.7: buang simpanan satu daftar saja (mis. jadwal yang ternyata sudah dihapus dari perangkat lain), sehingga
+  // kunjungan berikutnya mengambil dari server, bukan dari simpanan yang masih memuat data lama.
+  function buangDaftar(aksi) {
+    var cocok = function (k) { return k.indexOf('cbt_c_') === 0 && k !== KUNCI_BASI && k.indexOf('_' + aksi + '_') > -1; };
+    Object.keys(_cepat).forEach(function (k) { if (cocok(k)) delete _cepat[k]; });
+    [localStorage, sessionStorage].forEach(function (st) {
+      try { Object.keys(st).forEach(function (k) { if (cocok(k)) st.removeItem(k); }); } catch (e) { /* abaikan */ }
+    });
+  }
 
   function panggil(aksi, data, opsi) {
     // opsi.segar (v1.2.5): selalu ambil dari server (tidak memakai simpanan maupun panggilan yang sedang berjalan),
@@ -780,8 +789,17 @@
   function muatStatus() {
     if (!P.pantau) return;
     var id = P.pantau.id;
+    // v1.2.7: catat kapan permintaan yang sedang berjalan dikirim (panggilan kembar menumpang permintaan yang sama)
+    var berjalan = !!_inflight[kunciJalan('statusRuang', { id_sesi: id })];
+    var mulai = berjalan ? (P.pantau.mintaT || 0) : (P.pantau.mintaT = Date.now());
     return panggil('statusRuang', { id_sesi: id }).then(function (r) {
       if (!P.pantau || P.pantau.id !== id) return;
+      // Data yang diminta sebelum tindakan pengawas terakhir belum memuat tindakan itu: jangan menimpa tampilan
+      // (tambah waktu tampak batal dan pengawas bisa menekannya dua kali). Ambil ulang setelah tindakan selesai.
+      if (r.ok && P.pantau.tindakanT && mulai <= P.pantau.tindakanT) {
+        if (P.pantau.tindakanJalan) P.pantau.segarSetelah = true; else muatStatus();
+        return;
+      }
       if (!r.ok) {
         if (!P.pantau.data) $('konten').innerHTML = '<section class="kartu-blok"><div class="kosong-isi">' + ikon('alert') + '<p><b>' + esc(r.pesan) + '</b></p><p><a class="btn btn-secondary" href="#/beranda">Kembali ke Beranda</a></p></div></section>';
         else toast(r.pesan || 'Gagal memperbarui data.', 'warn');
@@ -941,9 +959,15 @@
     if (buka) bukaDetail();
   }
 
+  /** Objek peserta pada data pemantauan yang sedang tampil (data bisa sudah diganti oleh penyegaran berkala). */
+  function pesertaKini(p) { var d = P.pantau && P.pantau.data; return d ? d.peserta.filter(function (y) { return y.p === p; })[0] : null; }
+
   function jalankanTindakan(x) {
     var alasan = ($('p-alasan').value || '').trim();
     if (alasan.length < 5) { toast('Tulis alasan tindakan (minimal 5 huruf).', 'warn'); $('p-alasan').focus(); return; }
+    // v1.2.7: form tindakan dibuat dari data sebelum penyegaran terakhir; ubah objek yang sedang tampil, bukan salinan lama
+    // (dulu tambah waktu tidak tampil di kartu sampai penyegaran berikutnya, sehingga pengawas bisa menekannya dua kali)
+    x = pesertaKini(x.p) || x;
     var aksi = P.pantau.aksi, menit = P.pantau.menit;
     var cadangan = Object.assign({}, x);
     // Optimistic UI: tampilan langsung berubah, dibatalkan bila server menolak
@@ -952,7 +976,13 @@
     if (aksi === 'reset') { x.reset = true; }
     P.pantau.aksi = null;
     renderMatriks(); renderDetail(true); renderRekap();
-    panggil('tindakanPengawas', { id_sesi: P.pantau.id, id_peserta: x.p, aksi: aksi, menit: menit, alasan: alasan }).then(function (r) {
+    var idSesi = P.pantau.id;
+    P.pantau.tindakanT = Date.now(); P.pantau.tindakanJalan = (P.pantau.tindakanJalan || 0) + 1;
+    panggil('tindakanPengawas', { id_sesi: idSesi, id_peserta: x.p, aksi: aksi, menit: menit, alasan: alasan }).then(function (r) {
+      if (!P.pantau || P.pantau.id !== idSesi) return;
+      P.pantau.tindakanJalan = Math.max(0, P.pantau.tindakanJalan - 1);
+      if (P.pantau.segarSetelah && !P.pantau.tindakanJalan) { P.pantau.segarSetelah = false; muatStatus(); }
+      x = pesertaKini(x.p) || x;
       if (!r.ok) {
         Object.assign(x, cadangan);
         renderMatriks(); renderDetail(true); renderRekap();
@@ -1196,7 +1226,7 @@
   window.PANEL = {
     get P() { return P; }, $: $, esc: esc, ikon: ikon, jam: jam, tanggal: tanggal, tanggalJam: tanggalJam, tanggalPanjang: tanggalPanjang, lalu: lalu, angka: angka, inisial: inisial,
     panggil: panggil, toast: toast, modal: modal, tutupModal: tutupModal, konfirmasi: konfirmasi, judul: judul, bannerMode: bannerMode,
-    halaman: halaman, mulaiPoll: mulaiPoll, berhentiPoll: berhentiPoll, segarkanBoot: segarkanBoot, muat: muat, lupakan: lupakan,
+    halaman: halaman, mulaiPoll: mulaiPoll, berhentiPoll: berhentiPoll, segarkanBoot: segarkanBoot, muat: muat, lupakan: lupakan, buangDaftar: buangDaftar,
     muatGambar: muatGambar, cetak: cetak, pillSesi: pillSesi, MODUL: MODUL, BERANDA: BERANDA, LABEL_PERAN: LABEL_PERAN,
     daftar: function (r, fn, opsi) { MODUL[r] = fn; if (opsi && opsi.tersembunyi) fn.tersembunyi = true; },
     konten: function () { return $('konten'); }, rute: function () { rute(); }, belumSimpan: belumSimpan
