@@ -243,3 +243,11 @@
   .saring button { min-height: 64px; padding: 10px; }
   .saring button b { font-size: 22px; }
 }
+
+/* v1.2.8 — rincian mode ujian */
+.modal.modal-lebar { width: min(760px, 100%); }
+.banner .btn { flex-shrink: 0; align-self: center; }
+/* v1.2.9 — kartu siswa yang baru keluar halaman disorot sebentar */
+.siswa.sorot { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220, 38, 38, .30); animation: sorot-siswa 1s ease-in-out 3; }
+@keyframes sorot-siswa { 50% { box-shadow: 0 0 0 7px rgba(220, 38, 38, .12); } }
+@media (prefers-reduced-motion: reduce) { .siswa.sorot { animation: none; } }

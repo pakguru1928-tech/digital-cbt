@@ -36,12 +36,16 @@
     var ctrl = typeof AbortController === 'function' ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, opsi.timeout || 30000);
     var t0 = Date.now();
+    // p: peran yang sedang dipakai di panel staf (v1.2.5), agar akun ganda (mis. admin + guru) di peran Guru
+    // hanya melihat mapel yang diampu. Halaman siswa tidak mengirimnya.
+    var badan = JSON.stringify(peranAktif() ? { a: aksi, d: data || {}, t: tiket || '', p: peranAktif() } : { a: aksi, d: data || {}, t: tiket || '' });
     return fetch(API.url, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      // p: peran yang sedang dipakai di panel staf (v1.2.5), agar akun ganda (mis. admin + guru) di peran Guru
-      // hanya melihat mapel yang diampu. Halaman siswa tidak mengirimnya.
-      body: JSON.stringify(peranAktif() ? { a: aksi, d: data || {}, t: tiket || '', p: peranAktif() } : { a: aksi, d: data || {}, t: tiket || '' }),
+      body: badan,
+      // v1.2.9: keepalive = kiriman tetap berangkat walau halaman langsung ditinggalkan (siswa pindah aplikasi).
+      // Batas browser 64 KB per kiriman keepalive; kiriman yang lebih besar dikirim biasa.
+      keepalive: !!opsi.keepalive && badan.length < 60000,
       redirect: 'follow', cache: 'no-store', credentials: 'omit',
       signal: ctrl ? ctrl.signal : undefined
     }).then(function (res) {

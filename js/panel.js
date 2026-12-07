@@ -23,7 +23,7 @@
     kepsek: [{ r: 'beranda', l: 'Beranda', i: 'home' }, { r: 'laporan', l: 'Laporan', i: 'file' }, { r: 'jadwal', l: 'Jadwal Ujian', p: 'Jadwal', i: 'calendar' },
       { r: 'akun', l: 'Akun Saya', p: 'Akun', i: 'key' }]
   };
-  var VERSI_TAMPILAN = '1.2.7';
+  var VERSI_TAMPILAN = '1.2.9';
   // Nomor versi di halaman masuk selalu mengikuti berkas ini, agar tidak tertinggal saat rilis
   (function () { var v = document.getElementById('versi-app'); if (v) v.textContent = VERSI_TAMPILAN.replace(/\.0$/, ''); })();
   var MODUL = {};      // halaman dari modul lain: MODUL[rute] = function (bagian) {}
@@ -51,7 +51,7 @@
   // Data berisi password kartu siswa atau isi soal hanya disimpan di memori (tidak di localStorage),
   // agar tidak tertinggal di komputer bersama bila guru lupa keluar.
   var HANYA_MEMORI = { dataSekolah: 1, bankSoal: 1 };
-  var BACA_LAIN = /^(muatBanyak|bootstrap|statusRuang|ringkasanHariIni|rekapNilai|detailJawaban|ambilSoal|ambilGambar|dokumen|ambilJawabanEsai|koreksiKelas|ringkasNilai|bacaArsip|alatAdmin|usulPeserta|arsipkan|imporVersiLama|ping)$/;
+  var BACA_LAIN = /^(muatBanyak|bootstrap|statusRuang|ringkasanHariIni|rekapNilai|detailJawaban|ambilSoal|ambilGambar|dokumen|ambilJawabanEsai|koreksiKelas|ringkasNilai|bacaArsip|alatAdmin|usulPeserta|arsipkan|imporVersiLama|ping|statusModeUjian)$/;
   // v1.2.4: data HANYA_MEMORI juga disimpan di sessionStorage tab ini, sehingga muat ulang (F5) tidak menunggu server.
   // sessionStorage hilang saat tab/browser ditutup dan dihapus saat keluar, jadi tidak tertinggal di komputer bersama.
   var _inflight = {}, _cepat = {};
@@ -85,7 +85,8 @@
     imporPeserta: ['dataSekolah'], simpanPeserta: ['dataSekolah'], resetSandiPeserta: ['dataSekolah'], bukaKunci: ['dataSekolah'],
     imporGuru: ['dataSekolah'], simpanPengguna: ['dataSekolah'], resetSandiStaf: ['dataSekolah'], statusPengguna: ['dataSekolah'], hapusPengguna: ['dataSekolah'],
     tandaiKartu: ['dataSekolah', 'pengaturan'], simpanPengaturan: ['pengaturan'],
-    simpanUjian: ['daftarUjian', 'daftarPaket'], hapusUjian: ['daftarUjian', 'daftarPaket'], perpanjangSanggah: ['daftarUjian', 'daftarArsip'],
+    simpanUjian: ['daftarUjian', 'daftarPaket'], hapusUjian: ['daftarUjian', 'daftarPaket'],
+    batalkanUjian: ['daftarUjian', 'daftarPaket', 'rekapSekolah', 'daftarArsip'], tutupSesiPaksa: ['daftarUjian'], bukaKoreksiSekarang: ['daftarUjian', 'rekapSekolah'], perpanjangSanggah: ['daftarUjian', 'daftarArsip'],
     tindakanPengawas: ['daftarUjian'], tutupSesi: ['daftarUjian'], simpanBeritaAcara: ['daftarUjian'], cekKesiapan: ['daftarUjian'],
     koreksi: ['daftarUjian', 'rekapSekolah'], koreksiUlang: ['rekapSekolah'], verifikasi: ['daftarUjian', 'rekapSekolah'],
     publikasi: ['daftarUjian', 'rekapSekolah', 'daftarArsip'], simpanNilaiEsai: ['daftarUjian', 'rekapSekolah'], simpanSkorSiswa: ['daftarUjian', 'rekapSekolah']
@@ -622,22 +623,30 @@
 
   function judul(t, remah) { $('judul-halaman').textContent = t; $('remah').textContent = remah || 'Panel Staf · ' + (LABEL_PERAN[P.peran] || ''); document.title = t + ' · Digital CBT'; }
 
-  // Polling adaptif: tiap 30 detik; tiap 15 detik bila cepat() benar (v1.2.5: Panel Pengawas saat sesi berjalan,
-  // agar siswa yang keluar halaman cepat terlihat). Diam > 5 menit: separuh frekuensi.
+  // Polling adaptif: tiap 30 detik (diam > 5 menit: 60 detik). Bila cepat() benar — Panel Pengawas saat sesi
+  // berjalan — tiap 10 detik, juga ketika pengawas tidak menyentuh layar (v1.2.9; dulu 15 detik, 30 detik bila diam),
+  // agar siswa yang keluar halaman cepat terlihat. Data pemantauan dibaca dari cache server (0 sel spreadsheet).
+  var JEDA_PANTAU = 10000, _poll = { fn: null, cepat: null, t: 0 };
+  function jedaPoll() {
+    if (_poll.cepat && _poll.cepat()) return JEDA_PANTAU;
+    return Date.now() - P.interaksi > 5 * 60e3 ? 60000 : 30000;
+  }
   function mulaiPoll(fn, cepat) {
     berhentiPoll();
-    var n = 0;
+    _poll = { fn: fn, cepat: cepat || null, t: Date.now() };
     P.timer = setInterval(function () {
       if (document.visibilityState !== 'visible') return;
-      n++;
-      var langkah = cepat && cepat() ? 1 : 2;
-      if (Date.now() - P.interaksi > 5 * 60e3) langkah *= 2;
-      if (n % langkah) return;
-      fn();
-    }, 15000);
+      if (Date.now() - _poll.t < jedaPoll() - 500) return;
+      _poll.t = Date.now(); fn();
+    }, 2500);
   }
+  // Kembali ke tab/aplikasi panel: langsung segarkan bila data sudah lewat jedanya (tidak menunggu putaran berikutnya)
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible' || !P.timer || !_poll.fn) return;
+    if (Date.now() - _poll.t >= jedaPoll()) { _poll.t = Date.now(); _poll.fn(); }
+  });
   function pantauCepat() { var d = P.pantau && P.pantau.data; return !!(d && d.sesi && d.sesi.status === 'Token aktif'); }
-  function berhentiPoll() { if (P.timer) clearInterval(P.timer); P.timer = null; }
+  function berhentiPoll() { if (P.timer) clearInterval(P.timer); P.timer = null; _poll.fn = null; }
 
   // =========================================================================
   // Beranda per peran (W-10 guru, W-20 admin, W-31 kepala sekolah)
@@ -645,9 +654,76 @@
   function bannerMode() {
     if (!P.boot || !P.boot.mode_ujian) return '';
     var n = P.boot.ringkasan ? P.boot.ringkasan.total.sesi_berjalan : (P.boot.tugas_pengawas || []).filter(function (t) { return t.status === 'Token aktif'; }).length;
-    return '<div class="banner">' + ikon('lock') + '<div><b>Mode ujian aktif' + (n ? ' — ' + n + ' sesi sedang berlangsung.' : '.') + '</b> ' +
-      'Impor soal, koreksi, laporan, dan cadangan manual dibuka kembali setelah semua sesi selesai.</div></div>';
+    // v1.2.8: admin bisa melihat penyebabnya (sesi mana, sampai jam berapa), menutup paksa sesi lama, dan membuka koreksi lebih awal
+    return '<div class="banner">' + ikon('lock') + '<div style="flex:1"><b>Mode ujian aktif' + (n ? ' — ' + n + ' sesi sedang berlangsung.' : '.') + '</b> ' +
+      'Impor soal, koreksi, laporan, dan cadangan manual dibuka kembali setelah semua sesi selesai.' + (P.peran === 'admin' ? ' Jadwal tetap bisa dibuat dan diubah.' : ' Bila semua siswa sudah selesai, admin bisa membukanya lebih awal.') + '</div>' +
+      (P.peran === 'admin' ? '<button type="button" class="btn btn-secondary btn-sm" data-mode-rinci>' + ikon('eye', 'ic-sm') + 'Rincian</button>' : '') + '</div>';
   }
+
+  // v1.2.8 — Rincian mode ujian (admin): sesi yang masih terbuka, sesi lama yang tersangkut, batas waktu siswa.
+  function jamTgl(ms) {
+    if (!ms) return '-';
+    var d = new Date(ms), h = new Date();
+    return d.toDateString() === h.toDateString() ? jam(ms) : d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) + ' ' + jam(ms);
+  }
+  function barisSesiTersangkut(s) {
+    var label = s.lewat ? '<span class="pill pill-danger">' + ikon('alert') + 'Tersangkut</span>' : s.terbuka ? '<span class="pill pill-ok"><i class="titik-status"></i>Berjalan</span>' : '<span class="pill pill-warn">Tercatat aktif</span>';
+    return '<tr><td>' + esc(s.ujian) + '</td><td>' + esc(s.ruang || '-') + '</td><td class="kecil">' + jamTgl(s.mulai) + '–' + jamTgl(s.selesai) + '</td><td>' + label + '</td><td style="text-align:right">' +
+      (s.lewat ? '<button type="button" class="btn btn-danger btn-sm" data-tutup-paksa="' + esc(s.id) + '">Tutup paksa</button>' : '<span class="kecil muted">tutup di Panel Pengawas</span>') + '</td></tr>';
+  }
+  function tabelSesiTersangkut(sesi) {
+    return '<div class="tabel-gulir"><table class="tabel tabel-ringkas"><thead><tr><th>Ujian</th><th>Ruang</th><th>Jadwal</th><th>Status</th><th></th></tr></thead><tbody>' +
+      sesi.map(barisSesiTersangkut).join('') + '</tbody></table></div>';
+  }
+  function tutupPaksa(btn, lalu) {
+    btn.disabled = true; btn.textContent = 'Menutup…';
+    panggil('tutupSesiPaksa', { id_sesi: btn.getAttribute('data-tutup-paksa') }).then(function (r) {
+      if (!r.ok) { toast(r.pesan, 'danger', 8000); btn.disabled = false; btn.textContent = 'Tutup paksa'; return; }
+      toast(r.data.dibuang ? 'Kode sesi yang sudah tidak ada dibuang dari daftar.' : 'Sesi ditutup' + (r.data.cara === 'darurat' ? ' (cara darurat).' : '.'), 'ok');
+      if (P.boot && r.data.mode_ujian === false) P.boot.mode_ujian = false;
+      _tsk.t = 0;
+      segarkanBoot();
+      if (lalu) lalu();
+    });
+  }
+  function rincianMode() {
+    modal('<div class="modal-kepala"><h2 style="font-size:19px">Mode ujian</h2></div><div class="modal-isi" id="rm-isi"><div class="kerangka-muat"></div></div>' +
+      '<div class="modal-kaki"><button type="button" class="btn btn-secondary" data-rm-tutup>Tutup</button></div>', 'modal-lebar');
+    $('modal-isi').onclick = function (e) {
+      if (e.target.closest('[data-rm-tutup]')) { tutupModal(); rute(true); return; }
+      var tp = e.target.closest('[data-tutup-paksa]');
+      if (tp) { tutupPaksa(tp, isiRincian); return; }
+      var bk = e.target.closest('[data-buka-koreksi]');
+      if (bk) {
+        bk.disabled = true; bk.textContent = 'Memeriksa…';
+        panggil('bukaKoreksiSekarang', {}).then(function (r) {
+          if (!r.ok) { toast(r.pesan, 'warn', 9000); bk.disabled = false; bk.textContent = 'Buka koreksi sekarang'; return; }
+          toast('Koreksi, laporan, dan cadangan manual dibuka.', 'ok');
+          if (P.boot) P.boot.mode_ujian = !!r.data.mode_ujian;   // spanduk langsung hilang tanpa menunggu boot
+          tutupModal(); segarkanBoot(); rute(true);
+        });
+      }
+    };
+    isiRincian();
+  }
+  function isiRincian() {
+    panggil('statusModeUjian', {}).then(function (r) {
+      var el = $('rm-isi'); if (!el) return;
+      if (!r.ok) { el.innerHTML = '<div class="alert alert-danger">' + ikon('alert') + '<span>' + esc(r.pesan) + '</span></div>'; return; }
+      var d = r.data, h = '';
+      if (!d.aktif && !d.sesi.length) { el.innerHTML = '<p><b>Mode ujian sudah berakhir.</b> Koreksi dan laporan bisa dibuka.</p>'; if (P.boot) P.boot.mode_ujian = false; segarkanBoot(); return; }
+      h += d.sesi.length ? '<p>Sesi yang membuat mode ujian aktif:</p>' + tabelSesiTersangkut(d.sesi) +
+        (d.sesi.some(function (s) { return s.lewat; }) ? '<p class="kecil muted">Sesi <b>tersangkut</b> sudah lewat jam selesai + masa tenggang tetapi belum tertutup. Tutup paksa aman: siswa sudah tidak bisa mengerjakan.</p>' : '') :
+        '<p>Semua sesi sudah ditutup.</p>';
+      if (d.sampai) {
+        h += '<p style="margin-top:12px">Mode ujian diperpanjang sampai <b>pukul ' + jam(d.sampai) + '</b> agar siswa yang masih mengerjakan sempat mengumpulkan.</p>';
+        if (d.boleh_buka_koreksi) h += '<p class="kecil muted">Bila semua siswa sudah selesai atau dikumpulkan paksa, koreksi bisa dibuka sekarang. Server memeriksa ulang sebelum membukanya.</p>' +
+          '<p><button type="button" class="btn btn-primary" data-buka-koreksi>' + ikon('check', 'ic-sm') + 'Buka koreksi sekarang</button></p>';
+      }
+      el.innerHTML = h;
+    });
+  }
+  document.addEventListener('click', function (e) { if (e.target.closest('[data-mode-rinci]')) rincianMode(); });
 
   function kartuTugas() {
     var t = (P.boot && P.boot.tugas_pengawas) || [];
@@ -735,6 +811,24 @@
         return '<div class="tugas-item"><div><h3>' + esc(s.ruang) + ' · ' + jam(s.mulai) + '–' + jam(s.selesai) + '</h3><p>' + esc(s.mapel) + ' · ' + esc(s.nama_ujian) + '</p></div>' +
           '<div style="display:flex;gap:10px;align-items:center">' + pillSesi(s.status, s.token_aktif) + '<a class="btn btn-primary" href="#/pantau/' + encodeURIComponent(s.id) + '">Buka</a></div></div>';
       }).join('') + '</div>' : '<div class="kosong-isi">' + ikon('calendar') + '<p><b>Belum ada sesi ujian hari ini.</b></p></div>') + '</section>';
+    if (P.peran === 'admin') muatTersangkut();
+  }
+  /** v1.2.8: sesi dari hari-hari sebelumnya yang belum tertutup (tidak tampil di daftar hari ini) bisa ditutup dari sini. */
+  var _tsk = { t: 0, p: null };   // hasil diingat 60 detik agar bolak-balik ke Pemantauan tidak memanggil server terus
+  function muatTersangkut() {
+    if (!_tsk.p || Date.now() - _tsk.t > 60000) { _tsk.t = Date.now(); _tsk.p = panggil('statusModeUjian', {}); }
+    _tsk.p.then(function (r) {
+      if (!r.ok) _tsk.t = 0;
+      var lama = r.ok ? r.data.sesi.filter(function (s) { return s.lewat; }) : [];
+      if (!lama.length || !$('konten') || (location.hash.replace(/^#\/?/, '') !== 'pantau')) return;
+      var sec = document.createElement('section');
+      sec.className = 'kartu-blok'; sec.id = 'sesi-tersangkut';
+      sec.innerHTML = '<div class="kartu-blok-kepala"><div><h2>Sesi lama yang belum ditutup</h2><p>Sudah lewat jam selesai + masa tenggang. Tutup agar ujiannya bisa dikoreksi.</p></div></div>' + tabelSesiTersangkut(lama);
+      sec.onclick = function (e) { var tp = e.target.closest('[data-tutup-paksa]'); if (tp) tutupPaksa(tp, function () { var tr = tp.closest('tr'); if (tr) tr.remove(); if (!sec.querySelector('[data-tutup-paksa]')) sec.remove(); }); };
+      var lama2 = $('sesi-tersangkut'); if (lama2) lama2.remove();
+      var k = $('konten'), awal = k.firstElementChild;
+      k.insertBefore(sec, awal && awal.classList.contains('banner') ? awal.nextElementSibling : awal);
+    });
   }
 
   // =========================================================================
@@ -805,17 +899,39 @@
         else toast(r.pesan || 'Gagal memperbarui data.', 'warn');
         return;
       }
+      var sebelum = P.pantau.lama ? null : P.pantau.data;   // data hidup sebelumnya (bukan simpanan kunjungan lalu)
       P.pantau.data = r.data; P.pantau.diterima = Date.now(); P.pantau.lama = false;
       _pantauTerakhir[id] = { data: r.data, diterima: P.pantau.diterima };
+      if (sebelum && sebelum.peserta) beritahuKeluar(sebelum, r.data);
       renderPantau();
     });
+  }
+
+  /** v1.2.9: pemberitahuan kepada pengawas saat ada siswa yang baru keluar halaman atau layarnya baru terkunci. */
+  function beritahuKeluar(lama, baru) {
+    var dulu = {}, keluar = [], kunci = [], kini = Date.now();
+    lama.peserta.forEach(function (x) { dulu[x.p] = x; });
+    baru.peserta.forEach(function (x) {
+      var a = dulu[x.p];
+      if (!a || x.s !== 'aktif' || !(Number(x.k) > Number(a.k))) return;
+      if (terkunci(x, baru) && !terkunci(a, lama)) kunci.push(x); else keluar.push(x);
+    });
+    if (!keluar.length && !kunci.length) return;
+    P.pantau.sorot = P.pantau.sorot || {};
+    keluar.concat(kunci).forEach(function (x) { P.pantau.sorot[x.p] = kini; });
+    var daftar = function (a) {
+      var t = a.slice(0, 3).map(function (x) { return x.nama + ' (' + x.k + '×)'; }).join(', ');
+      return a.length > 3 ? t + ' dan ' + (a.length - 3) + ' siswa lain' : t;
+    };
+    if (kunci.length) toast('Layar terkunci: ' + daftar(kunci) + '. Datangi siswa dan ketik PIN di perangkatnya.', 'danger', 12000);
+    if (keluar.length) toast('Keluar halaman ujian: ' + daftar(keluar) + '.', 'warn', 9000);
   }
 
   function renderPantau() {
     var d = P.pantau.data, s = d.sesi;
     $('p-info').innerHTML = '<h2>' + esc(s.ruang) + ' <span class="muted" style="font-weight:500;font-size:15px">' + jam(s.mulai) + '–' + jam(s.selesai) + ' · ' + esc(s.mapel) + ' · ' + esc(s.nama_ujian) + '</span> ' +
       pillSesi(s.status, !!s.token) + '</h2><span class="segar">' + (P.pantau.lama ? '<span class="putar"></span>Data pukul ' + jamDetik(P.pantau.diterima) + ' · memperbarui…' :
-      ikon('refresh', 'ic-sm') + 'Diperbarui ' + jamDetik(P.pantau.diterima || Date.now()) + ' · otomatis tiap ' + (pantauCepat() ? 15 : 30) + ' detik') + '</span>';
+      ikon('refresh', 'ic-sm') + 'Diperbarui ' + jamDetik(P.pantau.diterima || Date.now()) + ' · otomatis tiap ' + (pantauCepat() ? JEDA_PANTAU / 1000 : 30) + ' detik') + '</span>';
     renderToken(); renderRekap(); renderMatriks(); renderDetail(); renderBawah();
   }
 
@@ -900,7 +1016,8 @@
     $('p-judul-matriks').textContent = 'Peserta Ruang ' + d.sesi.ruang + ' (' + daftar.length + (sar !== 'semua' || q ? ' dari ' + d.peserta.length : '') + ')';
     $('p-matriks').innerHTML = daftar.length ? daftar.map(function (x) {
       var g = golongan(x, d), pct = x.n ? Math.round(x.j / x.n * 100) : 0;
-      return '<button type="button" class="siswa st-' + g + '" data-p="' + esc(x.p) + '" aria-pressed="' + (P.pantau.pilih === x.p) + '">' +
+      var sorot = P.pantau.sorot && Date.now() - (P.pantau.sorot[x.p] || 0) < 20000;   // baru keluar halaman: disorot 20 detik
+      return '<button type="button" class="siswa st-' + g + (sorot ? ' sorot' : '') + '" data-p="' + esc(x.p) + '" aria-pressed="' + (P.pantau.pilih === x.p) + '">' +
         (x.tb ? '<span class="tambah">+' + x.tb + ' mnt</span>' : '') +
         '<span class="siswa-nama">' + esc(x.nama) + '</span><span class="siswa-nis">NIS ' + esc(x.nis) + '</span>' + pillSt(x, d) +
         '<span class="siswa-progres"><span class="siswa-progres-label"><span>Jawaban</span><b>' + x.j + '/' + x.n + '</b></span><span class="batang"><i style="width:' + pct + '%"></i></span></span>' +

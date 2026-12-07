@@ -861,13 +861,33 @@
   function jadwalSinkron(ms) { clearTimeout(timerSinkron); S.sinkronBerikut = Date.now() + ms; timerSinkron = setTimeout(sinkron, ms); }
 
   // v1.2.5: keluar halaman dilaporkan ke server dalam beberapa detik, tidak menunggu sinkron berkala (2–3 menit),
-  // sehingga kartu siswa di Panel Pengawas cepat berubah. Paling sering sekali per 20 detik per perangkat (siswa yang
-  // bolak-balik aplikasi tidak membebani server); jeda acak menyebar kiriman bila banyak siswa keluar bersamaan.
-  var laporKeluarT = 0;   // waktu kiriman laporan keluar terakhir yang dijadwalkan
+  // sehingga kartu siswa di Panel Pengawas cepat berubah.
+  // v1.2.9: laporan dikirim SAAT siswa meninggalkan halaman (keepalive), karena banyak HP menghentikan halaman yang
+  // ditinggalkan sehingga laporan terjadwal baru berangkat setelah siswa kembali. Saat itu adalah satu-satunya
+  // kesempatan, jadi laporan tetap dikirim walau ada kiriman lain yang sedang berjalan (server memakai nomor urut
+  // terbaru). Pembatas beban: paling sering sekali per 1,5 detik dan 8 kali per menit per perangkat; selebihnya
+  // digabung ke laporan terjadwal (jarak 5 detik; dulu 20 detik).
+  var JARAK_LAPOR = 5000, halamanPergi = false;
+  var laporKeluarT = 0;   // waktu kiriman laporan keluar terakhir (dikirim atau dijadwalkan)
+  var kTerkirim = -1, kSedang = -1;   // jumlah keluar yang sudah diterima server / yang sedang dikirim
+  var lapSeketika = [];   // waktu laporan seketika dalam 60 detik terakhir
+  function laporKeluarSekarang() {
+    if (!S || S.status !== 'mengerjakan') return;
+    var kini = Date.now();
+    lapSeketika = lapSeketika.filter(function (t) { return kini - t < 60000; });
+    if (kini - laporKeluarT < 1500 || lapSeketika.length >= 8) { laporKeluarSegera(1500); return; }
+    laporKeluarT = kini; lapSeketika.push(kini);
+    if (!sinkronJalan) { clearTimeout(timerSinkron); sinkron({ keepalive: true }); return; }
+    var isi = payload();   // kiriman lain sedang berjalan dan belum memuat kejadian ini: kirim terpisah
+    kSedang = Math.max(kSedang, isi.k);
+    API.panggil('sinkron', isi, S.tiket, { timeout: 30000, keepalive: true }).then(function (r) {
+      if (r.ok) kTerkirim = Math.max(kTerkirim, isi.k);
+    });
+  }
   function laporKeluarSegera(jedaMaks) {
     if (!S || S.status !== 'mengerjakan') return;
     var kini = Date.now();
-    var ms = Math.max(800, laporKeluarT + 20000 - kini) + Math.random() * (jedaMaks || 3000);
+    var ms = Math.max(800, laporKeluarT + JARAK_LAPOR - kini) + Math.random() * (jedaMaks || 3000);
     if (S.sinkronBerikut && S.sinkronBerikut > kini && S.sinkronBerikut - kini < ms + 500) return;   // sinkron berikutnya sudah dekat
     laporKeluarT = kini + ms;
     jadwalSinkron(ms);
@@ -888,13 +908,15 @@
     };
   }
 
-  function sinkron() {
+  function sinkron(opsi) {
     if (sinkronJalan || !S || S.status !== 'mengerjakan') return;
     sinkronJalan = true;
     setStatus('kirim');
-    var q = S.seq, mulaiKirim = Date.now();
-    API.panggil('sinkron', payload(), S.tiket, { timeout: 30000 }).then(function (r) {
-      sinkronJalan = false;
+    var q = S.seq, isi = payload();
+    kSedang = isi.k;
+    API.panggil('sinkron', isi, S.tiket, { timeout: 30000, keepalive: !!(opsi && opsi.keepalive) }).then(function (r) {
+      sinkronJalan = false; if (kSedang <= isi.k) kSedang = -1;
+      if (r.ok) kTerkirim = Math.max(kTerkirim, isi.k);
       if (!S || S.status !== 'mengerjakan') return;
       if (r.ok) {
         var d = r.data || {};
@@ -907,7 +929,7 @@
         simpan();
         setStatus('ok');
         jadwalSinkron(intervalAcak());
-        if (S.keluarT && S.keluarT >= mulaiKirim) laporKeluarSegera(3000);   // keluar halaman terjadi saat kiriman berjalan
+        if (kTerkirim < S.keluar) laporKeluarSegera(1500);   // keluar halaman terjadi saat kiriman berjalan
       } else if (r.kode === 'PINDAH' || r.kode === 'TIKET') {
         blokir(r.kode, r.pesan);
       } else {
@@ -1274,14 +1296,16 @@
     document.addEventListener('visibilitychange', function () {
       if (!S || S.status !== 'mengerjakan') return;
       if (document.visibilityState === 'hidden') {
+        if (halamanPergi) return;   // muat ulang/tutup tab (pagehide datang lebih dulu di Chrome): bukan keluar halaman
         S.keluar++; S.seq++; S.keluarBaru = true; S.keluarT = Date.now(); simpan();
-        laporKeluarSegera(2000);   // dikirim sementara siswa masih di luar (bila perangkat masih menjalankan halaman di latar)
+        laporKeluarSekarang();   // v1.2.9: langsung dikirim, tidak menunggu pengatur waktu yang bisa berhenti di latar
       } else {
         tick();
         jagaLayar();
         if (S.keluarBaru) {
           S.keluarBaru = false; simpan();
-          if (!S.kirimTerakhir || S.kirimTerakhir < S.keluarT) laporKeluarSegera(4000);   // belum terlapor: kirim segera
+          // Belum sampai di server (HP memutus kiriman, atau terlalu rapat dengan laporan sebelumnya): kirim segera
+          if (kTerkirim < S.keluar && !(sinkronJalan && kSedang >= S.keluar)) laporKeluarSegera(1500);
           if (perluKunci()) tampilKunci();
           else toast('Anda meninggalkan halaman ujian. Kejadian ini dicatat dan terlihat oleh pengawas.', 'warn', 6000);
         }
@@ -1290,8 +1314,14 @@
     });
     // Muat ulang/tutup halaman bukan "keluar halaman": batalkan catatan yang baru saja dibuat
     window.addEventListener('pagehide', function () {
-      if (S && S.keluarBaru && Date.now() - (S.keluarT || 0) < 1500) { S.keluar = Math.max(0, S.keluar - 1); S.keluarBaru = false; simpan(); }
+      halamanPergi = true;
+      if (S && S.keluarBaru && Date.now() - (S.keluarT || 0) < 1500) {
+        S.keluar = Math.max(0, S.keluar - 1); S.keluarBaru = false; S.seq++; simpan();
+        // v1.2.9: laporan keluar sudah terkirim seketika; kirim koreksinya (kiriman bernomor lebih baru menang di server)
+        if (S.status === 'mengerjakan' && (kSedang > S.keluar || kTerkirim > S.keluar)) API.panggil('sinkron', payload(), S.tiket, { keepalive: true });
+      }
     });
+    window.addEventListener('pageshow', function () { halamanPergi = false; });   // kembali dari cache riwayat browser
     window.addEventListener('offline', function () {
       if (S && S.status === 'mengerjakan') { setStatus('tunggu'); toast('Sinyal terputus. Tetap kerjakan; jawaban tersimpan di perangkat dan dikirim otomatis saat sinyal kembali.', 'warn', 7000); }
     });

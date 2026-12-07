@@ -32,6 +32,38 @@
       el.value = nilai;
     });
   }
+  /** v1.2.8: batalkan ujian yang terlanjur dijalankan (salah paket, simulasi). Nama ujian harus diketik sebagai konfirmasi. */
+  function batalkanUjian(u) {
+    if (!u) return;
+    PN.modal('<div class="modal-kepala"><h2 style="font-size:19px">Batalkan ujian?</h2></div><div class="modal-isi">' +
+      '<p><b>' + esc(u.nama) + '</b> · ' + PN.tanggal(u.tanggal) + ' · ' + u.sesi.length + ' sesi</p>' +
+      '<p>Untuk ujian yang <b>salah paket</b> atau <b>simulasi</b>. Jadwal, sesi, nilai, dan koreksinya <b>dihapus</b> dari aplikasi; ' +
+      'file Rekaman Jawaban dipindah ke Sampah Google Drive (bisa dipulihkan 30 hari). Semua sesinya harus sudah ditutup.</p>' +
+      (['Terverifikasi', 'Dipublikasi'].indexOf(u.status) > -1 ? '<div class="alert alert-danger">' + ikon('alert') + '<span>Nilai ujian ini sudah <b>' + esc(u.status.toLowerCase()) + '</b>. Setelah dibatalkan, nilainya hilang dari rekap dan dari halaman siswa.</span></div>' : '') +
+      '<label class="field" style="margin-top:12px"><span class="label">Ketik nama ujian untuk konfirmasi</span><input class="input" id="bt-nama" autocomplete="off" placeholder="' + esc(u.nama) + '"></label>' +
+      '<div id="bt-galat" class="alert alert-danger" hidden>' + ikon('alert') + '<span></span></div></div>' +
+      '<div class="modal-kaki"><button type="button" class="btn btn-secondary" data-bt="0">Tidak</button><button type="button" class="btn btn-danger" data-bt="1" disabled>Batalkan ujian</button></div>');
+    var inp = $('bt-nama'), ya = document.querySelector('[data-bt="1"]');
+    inp.focus();
+    inp.oninput = function () { ya.disabled = inp.value.trim() !== String(u.nama).trim(); };
+    $('modal-isi').onclick = function (e) {
+      var b = e.target.closest('[data-bt]'); if (!b) return;
+      if (b.getAttribute('data-bt') === '0') { PN.tutupModal(); return; }
+      ya.disabled = true; ya.textContent = 'Membatalkan…';
+      PN.panggil('batalkanUjian', { id: u.id, konfirmasi: inp.value }).then(function (r) {
+        if (!r.ok) {
+          var g = $('bt-galat'); g.hidden = false; g.querySelector('span').textContent = r.pesan;
+          ya.disabled = false; ya.textContent = 'Batalkan ujian'; return;
+        }
+        PN.tutupModal();
+        PN.toast('Ujian dibatalkan: ' + r.data.sesi + ' sesi dan ' + r.data.nilai + ' nilai dihapus.', 'ok', 6000);
+        PN.lupakan('ujian'); A.ujian = null;
+        if ($('jd-daftar')) halamanJadwal([]);
+        PN.segarkanBoot();
+      });
+    };
+  }
+
   /** Jadwal yang dibuka di editor sudah tidak ada di server (dihapus/diarsipkan dari tab atau perangkat lain). */
   function jadwalHilang() {
     var el = $('je-isi'); if (!el) return;
@@ -913,9 +945,12 @@
           '<p>' + PN.tanggal(u.tanggal) + ' · ' + u.durasi + ' menit · ' + u.sesi.length + ' sesi · ' + n + ' peserta' + (u.sesi.some(function (s) { return !s.pengawas_id; }) ? ' · <span style="color:var(--warn)">ada sesi tanpa pengawas</span>' : '') + '</p></div>' +
           (admin() ? '<div class="baris-aksi"><a class="btn btn-secondary btn-sm" href="#/jadwal/' + encodeURIComponent(u.id) + '">' + ikon('edit', 'ic-sm') + (buka ? 'Pengawas' : 'Ubah') + '</a>' +
             (['Draf', 'Terjadwal', 'Siap'].indexOf(u.status) > -1 ? '<a class="btn btn-primary btn-sm" href="#/kesiapan/' + encodeURIComponent(u.id) + '">' + ikon('shield', 'ic-sm') + 'Cek Kesiapan</a>' : '') +
-            (!buka ? '<button class="tombol-ikon bahaya" data-hapus="' + esc(u.id) + '" aria-label="Hapus jadwal">' + ikon('trash', 'ic-sm') + '</button>' : '') + '</div>' : '') + '</div>';
+            (!buka ? '<button class="tombol-ikon bahaya" data-hapus="' + esc(u.id) + '" aria-label="Hapus jadwal">' + ikon('trash', 'ic-sm') + '</button>' :
+              '<button class="btn btn-ghost btn-sm" style="color:var(--danger)" data-batalkan="' + esc(u.id) + '" title="Untuk ujian yang salah paket atau simulasi">' + ikon('x', 'ic-sm') + 'Batalkan</button>') + '</div>' : '') + '</div>';
       }).join('') + '</div>';
       el.onclick = function (e) {
+        var bt = e.target.closest('[data-batalkan]');
+        if (bt) { batalkanUjian(d.ujian.filter(function (u) { return u.id === bt.getAttribute('data-batalkan'); })[0]); return; }
         var h = e.target.closest('[data-hapus]'); if (!h) return;
         PN.konfirmasi('Hapus jadwal ujian?', '<p>Sesi, pembagian peserta, dan file Rekaman Jawaban (masih kosong) ikut dihapus.</p>', 'Hapus', true).then(function (ya) {
           if (!ya) return;
